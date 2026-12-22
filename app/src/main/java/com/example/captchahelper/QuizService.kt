@@ -304,6 +304,11 @@ class QuizService : AccessibilityService() {
             return
         }
 
+        if (pkg == Hub.PKG) {
+            Hub.step(this, root, now)
+            return
+        }
+
         if (pkg != PKG) {
             wasAd = false
             // App Link 1 se khule Play Store page par Install detect karo.
