@@ -1,0 +1,30 @@
+plugins {
+    id("com.android.application")
+    id("org.jetbrains.kotlin.android")
+}
+
+android {
+    namespace = "com.example.captchahelper"
+    compileSdk = 34
+
+    defaultConfig {
+        applicationId = "com.example.captchahelper"
+        minSdk = 24
+        targetSdk = 34
+        versionCode = (project.findProperty("buildNum") as String?)?.toIntOrNull() ?: 1
+        versionName = "1.0"
+        buildConfigField("String", "REPO", "\"" + (project.findProperty("repoName") ?: "") + "\"")
+    }
+
+    buildFeatures {
+        buildConfig = true
+    }
+
+    compileOptions {
+        sourceCompatibility = JavaVersion.VERSION_17
+        targetCompatibility = JavaVersion.VERSION_17
+    }
+    kotlinOptions {
+        jvmTarget = "17"
+    }
+}

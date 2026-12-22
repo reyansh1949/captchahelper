@@ -1,0 +1,7 @@
+.gradle/
+build/
+local.properties
+*.iml
+.idea/
+captchahelper-release.jks
+keystore-base64.txt
