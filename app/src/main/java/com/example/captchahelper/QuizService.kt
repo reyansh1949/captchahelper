@@ -306,7 +306,6 @@ class QuizService : AccessibilityService() {
 
         if (pkg == Hub.PKG) {
             Hub.step(this, root, now)
-            return
         }
 
         if (pkg != PKG) {
