@@ -366,8 +366,38 @@ class QuizService : AccessibilityService() {
             return
         }
 
-        val root = rootInActiveWindow ?: return
+        // Prefer Earning app window, even when another split-screen pane is focused.
+        // If it is unavailable, preserve existing foreground-app handlers.
+        // Never process Telegram or dispatch gestures to its window.
+        val targetWindow = getWindows().firstOrNull {
+            it.root?.packageName?.toString() == PKG
+        }
+        val root = targetWindow?.root
+            ?: rootInActiveWindow?.takeIf {
+                it.packageName?.toString() != "org.telegram.messenger"
+            }
+            ?: return
         val pkg = root.packageName?.toString() ?: ""
+
+        val windowBounds = Rect()
+        root.getBoundsInScreen(windowBounds)
+        if (windowBounds.width() <= 0 || windowBounds.height() <= 0) return
+
+        val windowLeft = windowBounds.left
+        val windowTop = windowBounds.top
+        val sw = windowBounds.width()
+        val sh = windowBounds.height()
+        val sc = minOf(sw / 1080f, sh / 2392f)
+        val isSplitWindow = sw < 900 || sh < 1800
+
+        val numberTopMin = if (isSplitWindow) 100f * sc else 400f
+        val numberBottomMax = if (isSplitWindow) 1100f * sc else 900f
+        val numberLeftMin = if (isSplitWindow) 20f * sc else 200f
+        val numberRightMax = if (isSplitWindow) 900f * sc else 900f
+
+        val questionTopMin = if (isSplitWindow) 100f * sc else 430f
+        val questionTopMax = if (isSplitWindow) 900f * sc else 640f
+        val questionLeftMax = if (isSplitWindow) 200f * sc else 200f
 
         // Vivo App Store foreground mein ho to Back repeat karo.
         if (pkg == "com.vivo.appstore") {
@@ -547,11 +577,9 @@ class QuizService : AccessibilityService() {
             val alreadyScrolled = if (megaScreen) megaScreenScrolled else superScreenScrolled
 
             if (!alreadyScrolled) {
-                val w = resources.displayMetrics.widthPixels
-                val h = resources.displayMetrics.heightPixels
                 val path = Path().apply {
-                    moveTo(w * 0.5f, h * 0.75f)
-                    lineTo(w * 0.5f, h * 0.30f)
+                    moveTo(windowLeft + sw * 0.5f, windowTop + sh * 0.75f)
+                    lineTo(windowLeft + sw * 0.5f, windowTop + sh * 0.30f)
                 }
 
                 val gesture = GestureDescription.Builder()
@@ -610,11 +638,6 @@ class QuizService : AccessibilityService() {
             return
         }
 
-        val rb = Rect(); root.getBoundsInScreen(rb)
-        val sw = if (rb.width() > 0) rb.width() else resources.displayMetrics.widthPixels
-        val sh = if (rb.height() > 0) rb.height() else resources.displayMetrics.heightPixels
-        val sc = Math.min(sw, sh) / 1080f
-
         // Collect Gem & Continue
         for (n in nodes) {
             if (n.cls.endsWith("Button") && n.text.startsWith("Collect Gem")) {
@@ -633,10 +656,10 @@ class QuizService : AccessibilityService() {
         val numberNode = nodes.firstOrNull { n ->
             n.cls.endsWith("TextView") &&
             n.text.trim().matches(Regex("\\d{3,}")) &&
-            n.r.top >= 400 * sc &&
-            n.r.bottom <= 900 * sc &&
-            n.r.left >= 200 * sc &&
-            n.r.right <= 900 * sc &&
+            (n.r.top - windowTop) >= numberTopMin &&
+            (n.r.bottom - windowTop) <= numberBottomMax &&
+            (n.r.left - windowLeft) >= numberLeftMin &&
+            (n.r.right - windowLeft) <= numberRightMax &&
             n.r.width() >= 100 * sc &&
             n.r.height() >= 80 * sc
         }
@@ -671,7 +694,9 @@ class QuizService : AccessibilityService() {
                 }
             } else if (n.cls.endsWith("TextView")) {
                 if (q.isEmpty() && n.text.isNotEmpty() &&
-                    n.r.top >= 430 * sc && n.r.top < 640 * sc && n.r.left < 200 * sc
+                    (n.r.top - windowTop) >= questionTopMin &&
+                    (n.r.top - windowTop) < questionTopMax &&
+                    (n.r.left - windowLeft) < questionLeftMax
                 ) {
                     q = n.text
                 }
