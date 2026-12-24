@@ -697,22 +697,35 @@ class QuizService : AccessibilityService() {
         // Sawal + options
         var q = ""
         val opts = ArrayList<Opt>()
+        val questionCandidates = ArrayList<N>()
+        var firstOptionTop = Int.MAX_VALUE
+
         for (n in nodes) {
             if (n.cls.endsWith("Button")) {
                 val t = n.text
                 if (t.length >= 3 && t[0] in 'A'..'D' && t[1] == ' ') {
                     opts.add(Opt(t.substring(0, 1), t.substring(2), n.r.centerX(), n.r.centerY()))
+                    if (n.r.top < firstOptionTop) {
+                        firstOptionTop = n.r.top
+                    }
                 }
             } else if (n.cls.endsWith("TextView")) {
-                if (q.isEmpty() && n.text.isNotEmpty() &&
+                if (n.text.isNotBlank() &&
                     (n.r.top - windowTop) >= questionTopMin &&
                     (n.r.top - windowTop) < questionTopMax &&
                     (n.r.left - windowLeft) < questionLeftMax
                 ) {
-                    q = n.text
+                    questionCandidates.add(n)
                 }
             }
         }
+
+        // Heading jaise MATH ko chhodkar options se turant pehle wala sawal chuno.
+        val questionNode = questionCandidates
+            .filter { it.r.bottom < firstOptionTop }
+            .maxByOrNull { it.r.top }
+
+        q = questionNode?.text ?: ""
         if (q.isNotEmpty() && opts.isNotEmpty()) {
             lastClass = ""
             wasAd = false
