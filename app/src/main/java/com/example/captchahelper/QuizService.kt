@@ -347,25 +347,29 @@ class QuizService : AccessibilityService() {
             Store.clearTargetGameLaunchAt(this)
             Store.clearActiveFirstInstalledApp(this)
 
-            try {
-                val launchIntent = packageManager.getLaunchIntentForPackage(PKG)
+            if (Store.splitScreen(this)) {
+                Logger.add("2.2 minutes complete: Split Screen ON; target game launch skipped")
+            } else {
+                try {
+                    val launchIntent = packageManager.getLaunchIntentForPackage(PKG)
 
-                if (launchIntent != null) {
-                    launchIntent.addFlags(
-                        Intent.FLAG_ACTIVITY_NEW_TASK or
-                        Intent.FLAG_ACTIVITY_CLEAR_TOP or
-                        Intent.FLAG_ACTIVITY_SINGLE_TOP
-                    )
-                    scheduledTargetLaunchPending = true
-                    startActivity(launchIntent)
-                    Logger.add("2.2 minutes complete: target game launched; 5-second wait pending")
-                } else {
-                    Logger.add("Target game launch intent nahi mila")
+                    if (launchIntent != null) {
+                        launchIntent.addFlags(
+                            Intent.FLAG_ACTIVITY_NEW_TASK or
+                            Intent.FLAG_ACTIVITY_CLEAR_TOP or
+                            Intent.FLAG_ACTIVITY_SINGLE_TOP
+                        )
+                        scheduledTargetLaunchPending = true
+                        startActivity(launchIntent)
+                        Logger.add("2.2 minutes complete: target game launched; 5-second wait pending")
+                    } else {
+                        Logger.add("Target game launch intent nahi mila")
+                    }
+                } catch (e: Exception) {
+                    Logger.add("Target game launch error: " + e.message)
                 }
-            } catch (e: Exception) {
-                Logger.add("Target game launch error: " + e.message)
+                return
             }
-            return
         }
 
         // Prefer Earning app window, even when another split-screen pane is focused.
