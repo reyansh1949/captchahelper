@@ -61,6 +61,7 @@ class QuizService : AccessibilityService() {
     private var lastMegaClaimTap = 0L
     private var lastStartOfferTap = 0L
     private var lastGoBackLaunch = 0L
+    private var splitGoBackHandled = false
     private var lastVivoBackAt = 0L
     private var adSeen = 0L
     private var adTries = 0
@@ -370,7 +371,66 @@ class QuizService : AccessibilityService() {
         // Prefer Earning app window, even when another split-screen pane is focused.
         // If it is unavailable, preserve existing foreground-app handlers.
         // Never process Telegram or dispatch gestures to its window.
-        val targetWindow = getWindows().firstOrNull {
+        val accessibleWindows = getWindows()
+
+        // Split Screen: alag-alag app windows mein Go Back detect karo.
+        if (Store.splitScreen(this)) {
+            val goBackPackages = accessibleWindows.mapNotNull { window ->
+                val windowRoot = window.root ?: return@mapNotNull null
+                val windowNodes = ArrayList<N>()
+                collect(windowRoot, windowNodes, 0)
+
+                val hasGoBack = windowNodes.any {
+                    it.text.trim().equals("Go Back", ignoreCase = true) ||
+                    it.desc.trim().equals("Go Back", ignoreCase = true)
+                }
+
+                if (hasGoBack) windowRoot.packageName?.toString() else null
+            }.distinct()
+
+            if (goBackPackages.size < 2) {
+                splitGoBackHandled = false
+            }
+
+            if (goBackPackages.size >= 2 &&
+                !splitGoBackHandled &&
+                now - lastGoBackLaunch >= 5000L
+            ) {
+                splitGoBackHandled = true
+                lastGoBackLaunch = now
+
+                Logger.add("Split Screen: 2 app windows mein Go Back detected; Home action")
+                val homeDone = performGlobalAction(GLOBAL_ACTION_HOME)
+
+                if (!homeDone) {
+                    Logger.add("Home action perform nahi hua")
+                }
+
+                handler.postDelayed({
+                    try {
+                        val launch = packageManager.getLaunchIntentForPackage(packageName)
+                        if (launch != null) {
+                            launch.addFlags(
+                                Intent.FLAG_ACTIVITY_NEW_TASK or
+                                Intent.FLAG_ACTIVITY_CLEAR_TOP or
+                                Intent.FLAG_ACTIVITY_SINGLE_TOP
+                            )
+                            startActivity(launch)
+                            Logger.add("Home ke baad CaptchaHelper open kiya")
+                        } else {
+                            Logger.add("CaptchaHelper launch intent nahi mila")
+                        }
+                    } catch (e: Exception) {
+                        Logger.add("CaptchaHelper launch error: " + e.message)
+                    }
+                }, 700L)
+                return
+            }
+        } else {
+            splitGoBackHandled = false
+        }
+
+        val targetWindow = accessibleWindows.firstOrNull {
             it.root?.packageName?.toString() == PKG
         }
         val root = targetWindow?.root
@@ -516,7 +576,7 @@ class QuizService : AccessibilityService() {
         }
 
 
-        // Go Back sirf detect karna hai; button par click/tap bilkul nahi karna.
+        // Split Screen OFF: existing single Go Back behavior.
         val goBackButton = nodes.firstOrNull {
             it.text.trim().equals("Go Back", ignoreCase = true) ||
             it.desc.trim().equals("Go Back", ignoreCase = true)
