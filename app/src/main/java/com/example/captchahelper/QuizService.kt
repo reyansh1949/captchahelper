@@ -72,6 +72,7 @@ class QuizService : AccessibilityService() {
     private var scheduledTargetLaunchPending = false
     private var recentAppTapPending = false
     private var recentAppTapDeadline = 0L
+    private var recentAppTapWarmupUntil = 0L
     private var targetLaunchWarmupUntil = 0L
 
     private var backs = 0
@@ -263,6 +264,14 @@ class QuizService : AccessibilityService() {
 
         val now = SystemClock.elapsedRealtime()
 
+        // Recent Apps se target app tap hone ke baad 5 seconds koi action nahi.
+        if (recentAppTapWarmupUntil > 0L) {
+            if (now < recentAppTapWarmupUntil) return
+
+            recentAppTapWarmupUntil = 0L
+            Logger.add("Recent Apps: 5-second wait complete; normal system resumed")
+        }
+
         // Recent Apps mein target TextView ko dhoondhkar ek baar tap karo.
         if (recentAppTapPending) {
             if (now >= recentAppTapDeadline) {
@@ -292,7 +301,8 @@ class QuizService : AccessibilityService() {
                     clickNode(targetTextView)
                     recentAppTapPending = false
                     recentAppTapDeadline = 0L
-                    Logger.add("Recent Apps: Captcha Earn/Quiz & Earn TextView tapped")
+                    recentAppTapWarmupUntil = now + 5000L
+                    Logger.add("Recent Apps: target tapped; 5-second no-action wait started")
                     return
                 }
             }
