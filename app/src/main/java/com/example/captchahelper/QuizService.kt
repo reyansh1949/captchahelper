@@ -521,7 +521,7 @@ class QuizService : AccessibilityService() {
             it.text.trim().equals("Go Back", ignoreCase = true) ||
             it.desc.trim().equals("Go Back", ignoreCase = true)
         }
-        if (goBackButton != null && now - lastGoBackLaunch >= 5000L) {
+        if (!Store.splitScreen(this) && goBackButton != null && now - lastGoBackLaunch >= 5000L) {
             lastGoBackLaunch = now
             val launch = packageManager.getLaunchIntentForPackage(packageName)
             if (launch != null) {
