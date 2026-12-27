@@ -66,6 +66,7 @@ class QuizService : AccessibilityService() {
     private var adSeen = 0L
     private var adTries = 0
     private var lastAdTry = 0L
+    private var adBackPending = false
     private var lastAdTime = 0L
     private var lastTargetSeenAt = 0L
     private var lastFirstAppRetryAt = 0L
@@ -912,13 +913,25 @@ class QuizService : AccessibilityService() {
             adSeen = now
             adTries = 0
             lastAdTry = 0L
+            adBackPending = false
             backs = 0
             debugSaved = false
             Logger.add("ad mila")
         }
-        if (now - adSeen < AD_WAIT_MS || adTries >= AD_MAX) return
-        if (now - lastAdTry < 1000L) return
-        lastAdTry = now
+        if (now - adSeen < AD_WAIT_MS) return
+
+        // Tap ke 500 ms baad Back.
+        if (adBackPending) {
+            if (now - lastAdTry < 500L) return
+            back()
+            Logger.add("ad: Back kiya")
+            adBackPending = false
+            lastAdTry = now
+            return
+        }
+
+        if (adTries >= AD_MAX) return
+        if (now - lastAdTry < 500L) return
         adTries++
 
         val ig = nodes.filter { isIgnoredIcon(it) }
@@ -948,6 +961,8 @@ class QuizService : AccessibilityService() {
         if (target != null) {
             if (!isAdClass(lastClass)) return
             tapXY(target.r.centerX() + ox, target.r.centerY() + oy)
+            lastAdTry = now
+            adBackPending = true
             val kind = if (label != null) "label" else "icon"
             Logger.add("ad: tap kiya ($adTries) ${target.r.centerX()},${target.r.centerY()} [$kind]")
             if (adTries == 6 && !debugSaved) {
