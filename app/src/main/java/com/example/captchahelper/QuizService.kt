@@ -71,11 +71,8 @@ class QuizService : AccessibilityService() {
     private var lastAdTime = 0L
     private var lastTargetSeenAt = 0L
     private var lastFirstAppRetryAt = 0L
-    private var scheduledTargetLaunchPending = false
     private var recentAppTapPending = false
     private var recentAppTapDeadline = 0L
-    private var recentAppTapWarmupUntil = 0L
-    private var targetLaunchWarmupUntil = 0L
 
     private var backs = 0
     private var wasAd = false
@@ -271,14 +268,6 @@ class QuizService : AccessibilityService() {
         // Go Back action schedule hone ke dauran duplicate processing rokna.
         if (goBackActionPending) return
 
-        // Recent Apps se target app tap hone ke baad 5 seconds koi action nahi.
-        if (recentAppTapWarmupUntil > 0L) {
-            if (now < recentAppTapWarmupUntil) return
-
-            recentAppTapWarmupUntil = 0L
-            Logger.add("Recent Apps: 5-second wait complete; normal system resumed")
-        }
-
         // Recent Apps mein target TextView ko dhoondhkar ek baar tap karo.
         if (recentAppTapPending) {
             if (now >= recentAppTapDeadline) {
@@ -308,8 +297,6 @@ class QuizService : AccessibilityService() {
                     clickNode(targetTextView)
                     recentAppTapPending = false
                     recentAppTapDeadline = 0L
-                    recentAppTapWarmupUntil = now + 5000L
-                    Logger.add("Recent Apps: target tapped; 5-second no-action wait started")
                     return
                 }
             }
@@ -422,9 +409,8 @@ class QuizService : AccessibilityService() {
                             Intent.FLAG_ACTIVITY_CLEAR_TOP or
                             Intent.FLAG_ACTIVITY_SINGLE_TOP
                         )
-                        scheduledTargetLaunchPending = true
                         startActivity(launchIntent)
-                        Logger.add("2.2 minutes complete: target game launched; 5-second wait pending")
+                        Logger.add("2.2 minutes complete: target game launched; normal detection resumed")
                     } else {
                         Logger.add("Target game launch intent nahi mila")
                     }
@@ -614,21 +600,6 @@ class QuizService : AccessibilityService() {
         }
 
         lastTargetSeenAt = now
-
-        // Scheduled target launch: 5 seconds tak koi action nahi.
-        if (scheduledTargetLaunchPending) {
-            scheduledTargetLaunchPending = false
-            targetLaunchWarmupUntil = now + 5000L
-            Logger.add("Target app opened: 5-second no-action wait started")
-            return
-        }
-
-        if (targetLaunchWarmupUntil > 0L) {
-            if (now < targetLaunchWarmupUntil) return
-
-            targetLaunchWarmupUntil = 0L
-            Logger.add("5-second wait complete: normal detection resumed")
-        }
 
         val nodes = ArrayList<N>()
         collect(root, nodes, 0)
@@ -991,6 +962,7 @@ class QuizService : AccessibilityService() {
             adBackPending = true
             val kind = if (label != null) "label" else "icon"
             Logger.add("ad: tap kiya ($adTries) ${target.r.centerX()},${target.r.centerY()} [$kind]")
+            handler.postDelayed({ if (isAdClass(lastClass)) back() }, 500L)
             if (adTries == 6 && !debugSaved) {
                 debugSaved = true
                 saveDebug(nodes)
