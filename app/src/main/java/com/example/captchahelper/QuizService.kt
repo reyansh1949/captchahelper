@@ -62,6 +62,7 @@ class QuizService : AccessibilityService() {
     private var lastStartOfferTap = 0L
     private var lastGoBackLaunch = 0L
     private var splitGoBackHandled = false
+    private var goBackActionPending = false
     private var lastVivoBackAt = 0L
     private var adSeen = 0L
     private var adTries = 0
@@ -267,6 +268,9 @@ class QuizService : AccessibilityService() {
 
         val now = SystemClock.elapsedRealtime()
 
+        // Go Back action schedule hone ke dauran duplicate processing rokna.
+        if (goBackActionPending) return
+
         // Recent Apps se target app tap hone ke baad 5 seconds koi action nahi.
         if (recentAppTapWarmupUntil > 0L) {
             if (now < recentAppTapWarmupUntil) return
@@ -462,32 +466,43 @@ class QuizService : AccessibilityService() {
                 splitGoBackHandled = true
                 lastGoBackLaunch = now
 
-                Logger.add("Split Screen: 2 app windows mein Go Back detected; Home action")
-                val homeDone = performGlobalAction(GLOBAL_ACTION_HOME)
-
-                if (!homeDone) {
-                    Logger.add("Home action perform nahi hua")
-                }
+                Logger.add("Split Screen: Go Back detected; 3-second delay")
+                goBackActionPending = true
 
                 handler.postDelayed({
                     try {
-                        val launch = packageManager.getLaunchIntentForPackage(packageName)
-                        if (launch != null) {
-                            launch.putExtra("AUTO_OPEN_NEXT_APP_LINK", true)
-                            launch.addFlags(
-                                Intent.FLAG_ACTIVITY_NEW_TASK or
-                                Intent.FLAG_ACTIVITY_CLEAR_TOP or
-                                Intent.FLAG_ACTIVITY_SINGLE_TOP
-                            )
-                            startActivity(launch)
-                            Logger.add("Home ke baad CaptchaHelper open kiya")
-                        } else {
-                            Logger.add("CaptchaHelper launch intent nahi mila")
+                        val homeDone = performGlobalAction(GLOBAL_ACTION_HOME)
+
+                        if (!homeDone) {
+                            Logger.add("Home action perform nahi hua")
                         }
+
+                        handler.postDelayed({
+                            try {
+                                val launch = packageManager.getLaunchIntentForPackage(packageName)
+                                if (launch != null) {
+                                    launch.putExtra("AUTO_OPEN_NEXT_APP_LINK", true)
+                                    launch.addFlags(
+                                        Intent.FLAG_ACTIVITY_NEW_TASK or
+                                        Intent.FLAG_ACTIVITY_CLEAR_TOP or
+                                        Intent.FLAG_ACTIVITY_SINGLE_TOP
+                                    )
+                                    startActivity(launch)
+                                    Logger.add("Home ke 700ms baad CaptchaHelper open kiya")
+                                } else {
+                                    Logger.add("CaptchaHelper launch intent nahi mila")
+                                }
+                            } catch (e: Exception) {
+                                Logger.add("CaptchaHelper launch error: " + e.message)
+                            } finally {
+                                goBackActionPending = false
+                            }
+                        }, 700L)
                     } catch (e: Exception) {
-                        Logger.add("CaptchaHelper launch error: " + e.message)
+                        Logger.add("Split Go Back action error: " + e.message)
+                        goBackActionPending = false
                     }
-                }, 700L)
+                }, 3000L)
                 return
             }
         } else {
@@ -648,19 +663,30 @@ class QuizService : AccessibilityService() {
         }
         if (!Store.splitScreen(this) && goBackButton != null && now - lastGoBackLaunch >= 5000L) {
             lastGoBackLaunch = now
-            val launch = packageManager.getLaunchIntentForPackage(packageName)
-            if (launch != null) {
-                launch.putExtra("AUTO_OPEN_NEXT_APP_LINK", true)
-                launch.addFlags(
-                    Intent.FLAG_ACTIVITY_NEW_TASK or
-                    Intent.FLAG_ACTIVITY_CLEAR_TOP or
-                    Intent.FLAG_ACTIVITY_SINGLE_TOP
-                )
-                Logger.add("Go Back detect hua; button ko tap kiye bina CaptchaHelper open kar rahe hain")
-                startActivity(launch)
-            } else {
-                Logger.add("CaptchaHelper launch intent nahi mila")
-            }
+            goBackActionPending = true
+            Logger.add("Go Back detected; CaptchaHelper 3 seconds baad open hoga")
+
+            handler.postDelayed({
+                try {
+                    val launch = packageManager.getLaunchIntentForPackage(packageName)
+                    if (launch != null) {
+                        launch.putExtra("AUTO_OPEN_NEXT_APP_LINK", true)
+                        launch.addFlags(
+                            Intent.FLAG_ACTIVITY_NEW_TASK or
+                            Intent.FLAG_ACTIVITY_CLEAR_TOP or
+                            Intent.FLAG_ACTIVITY_SINGLE_TOP
+                        )
+                        startActivity(launch)
+                        Logger.add("3-second delay ke baad CaptchaHelper open kiya")
+                    } else {
+                        Logger.add("CaptchaHelper launch intent nahi mila")
+                    }
+                } catch (e: Exception) {
+                    Logger.add("CaptchaHelper launch error: " + e.message)
+                } finally {
+                    goBackActionPending = false
+                }
+            }, 3000L)
             return
         }
 
