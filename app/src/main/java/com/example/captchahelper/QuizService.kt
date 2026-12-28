@@ -62,6 +62,7 @@ class QuizService : AccessibilityService() {
     private var lastStartOfferTap = 0L
     private var lastGoBackLaunch = 0L
     private var splitGoBackHandled = false
+    private var switchExitBackHandled = false
     private var goBackActionPending = false
     private var lastVivoBackAt = 0L
     private var adSeen = 0L
@@ -424,6 +425,45 @@ class QuizService : AccessibilityService() {
         // If it is unavailable, preserve existing foreground-app handlers.
         // Never process Telegram or dispatch gestures to its window.
         val accessibleWindows = getWindows()
+
+        // Vivo Switch apps / Exit app popup detection.
+        // Back only when both clickable rows and target app window exist.
+        val switchExitPopup = accessibleWindows.any { window ->
+            if (window.root?.packageName?.toString() != "com.android.systemui") {
+                false
+            } else {
+                val popupNodes = ArrayList<N>()
+                collect(window.root!!, popupNodes, 0)
+
+                val switchApps = popupNodes.any {
+                    it.clickable &&
+                    it.r.left == 336 && it.r.top == 197 &&
+                    it.r.right == 744 && it.r.bottom == 329
+                }
+
+                val exitApp = popupNodes.any {
+                    it.clickable &&
+                    it.r.left == 336 && it.r.top == 330 &&
+                    it.r.right == 744 && it.r.bottom == 462
+                }
+
+                switchApps && exitApp
+            }
+        }
+
+        val earningWindowPresent = accessibleWindows.any {
+            it.root?.packageName?.toString() == PKG
+        }
+
+        if (switchExitPopup && earningWindowPresent) {
+            if (!switchExitBackHandled) {
+                switchExitBackHandled = true
+                Logger.add("Switch apps + Exit app detected; CaptchaHelper Back kiya")
+                back()
+            }
+        } else {
+            switchExitBackHandled = false
+        }
 
         // Split Screen: alag-alag app windows mein Go Back detect karo.
         if (Store.splitScreen(this)) {
