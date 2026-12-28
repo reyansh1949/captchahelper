@@ -339,6 +339,7 @@ class MainActivity : Activity() {
                     Toast.makeText(this, "URL mein id=package.name nahi mila", Toast.LENGTH_LONG).show()
                 }
 
+                Store.setAppLinkOpenedAt(this)
                 startActivity(Intent(Intent.ACTION_VIEW, uri))
             } catch (e: Exception) {
                 Store.stopFirstInstallTracking(this)
