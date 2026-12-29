@@ -52,6 +52,8 @@ object Store {
             .remove("firstInstalledAppToLaunch")
             .remove("activeFirstInstalledApp")
             .remove("targetGameLaunchAt")
+            .remove("splitFlowStage")
+            .remove("splitFlowAt")
             .commit()
     }
 
@@ -172,6 +174,25 @@ object Store {
     fun clearTargetGameLaunchAt(c: Context) {
         p(c).edit().remove("targetGameLaunchAt").commit()
     }
+
+    fun splitFlowStage(c: Context): Int =
+        p(c).getInt("splitFlowStage", 0)
+
+    fun setSplitFlowStage(c: Context, stage: Int) {
+        p(c).edit().putInt("splitFlowStage", stage).commit()
+    }
+
+    fun splitFlowAt(c: Context): Long =
+        p(c).getLong("splitFlowAt", 0L)
+
+    fun setSplitFlowAt(c: Context, time: Long) {
+        p(c).edit().putLong("splitFlowAt", time).commit()
+    }
+
+    fun clearSplitFlow(c: Context) {
+        p(c).edit().remove("splitFlowStage").remove("splitFlowAt").commit()
+    }
+
 
     fun splitScreen(c: Context): Boolean =
         p(c).getBoolean("splitScreen", false)

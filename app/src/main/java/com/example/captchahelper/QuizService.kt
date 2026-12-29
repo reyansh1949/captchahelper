@@ -348,33 +348,130 @@ class QuizService : AccessibilityService() {
             }
         }
 
-        if (targetLaunchAt > 0L && now >= targetLaunchAt) {
-            Store.clearTargetGameLaunchAt(this)
-            Store.clearActiveFirstInstalledApp(this)
+        // Split-screen flow: target app -> Vivo three-finger swipe -> adjacent app.
+        val splitStage = Store.splitFlowStage(this)
 
-            if (Store.splitScreen(this)) {
-                Logger.add("2.2 minutes complete: split-screen Recent Apps action skipped")
-                return
-            } else {
+        if (splitStage == 1 && now >= Store.splitFlowAt(this)) {
+            val foregroundPkg = rootInActiveWindow?.packageName?.toString() ?: ""
+            if (foregroundPkg != PKG) {
                 try {
-                    val launchIntent = packageManager.getLaunchIntentForPackage(PKG)
-
-                    if (launchIntent != null) {
-                        launchIntent.addFlags(
+                    val targetIntent = packageManager.getLaunchIntentForPackage(PKG)
+                    if (targetIntent != null) {
+                        targetIntent.addFlags(
                             Intent.FLAG_ACTIVITY_NEW_TASK or
                             Intent.FLAG_ACTIVITY_CLEAR_TOP or
                             Intent.FLAG_ACTIVITY_SINGLE_TOP
                         )
-                        startActivity(launchIntent)
-                        Logger.add("2.2 minutes complete: target game launched; normal detection resumed")
+                        startActivity(targetIntent)
                     } else {
-                        Logger.add("Target game launch intent nahi mila")
+                        Logger.add("Split flow: earning app launch intent nahi mila")
+                        Store.clearSplitFlow(this)
+                        return
                     }
                 } catch (e: Exception) {
-                    Logger.add("Target game launch error: " + e.message)
+                    Logger.add("Split flow: earning app foreground error: " + e.message)
+                    Store.clearSplitFlow(this)
+                    return
                 }
+                Store.setSplitFlowAt(this, now + 1000L)
                 return
             }
+
+            val width = resources.displayMetrics.widthPixels.toFloat()
+            val height = resources.displayMetrics.heightPixels.toFloat()
+            val gesture = GestureDescription.Builder()
+
+            for (xRatio in listOf(0.20f, 0.50f, 0.80f)) {
+                val path = Path().apply {
+                    moveTo(width * xRatio, height * 0.84f)
+                    lineTo(width * xRatio, height * 0.16f)
+                }
+                gesture.addStroke(
+                    GestureDescription.StrokeDescription(path, 0L, 420L)
+                )
+            }
+
+            val accepted = dispatchGesture(
+                gesture.build(),
+                object : GestureResultCallback() {
+                    override fun onCompleted(gestureDescription: GestureDescription?) {
+                        Store.setSplitFlowStage(this@QuizService, 2)
+                        Store.setSplitFlowAt(
+                            this@QuizService,
+                            SystemClock.elapsedRealtime() + 1000L
+                        )
+                        Logger.add("Vivo three-finger upward swipe completed")
+                    }
+
+                    override fun onCancelled(gestureDescription: GestureDescription?) {
+                        Store.clearSplitFlow(this@QuizService)
+                        Logger.add("Vivo three-finger swipe cancelled")
+                    }
+                },
+                null
+            )
+
+            if (!accepted) {
+                Store.clearSplitFlow(this)
+                Logger.add("Vivo three-finger swipe dispatch nahi hua")
+            }
+            return
+        }
+
+        if (splitStage == 2 && now >= Store.splitFlowAt(this)) {
+            try {
+                val secondApp =
+                    packageManager.getLaunchIntentForPackage("com.quiz.earn.money.game")
+
+                if (secondApp != null) {
+                    secondApp.addFlags(
+                        Intent.FLAG_ACTIVITY_NEW_TASK or
+                        Intent.FLAG_ACTIVITY_LAUNCH_ADJACENT or
+                        Intent.FLAG_ACTIVITY_CLEAR_TOP or
+                        Intent.FLAG_ACTIVITY_SINGLE_TOP
+                    )
+                    startActivity(secondApp)
+                    Logger.add("Split flow: quiz app adjacent launch request sent")
+                } else {
+                    Logger.add("Split flow: com.quiz.earn.money.game launch intent nahi mila")
+                }
+            } catch (e: Exception) {
+                Logger.add("Split flow: second app launch error: " + e.message)
+            } finally {
+                Store.clearSplitFlow(this)
+            }
+            return
+        }
+
+        if (targetLaunchAt > 0L && now >= targetLaunchAt) {
+            Store.clearTargetGameLaunchAt(this)
+            Store.clearActiveFirstInstalledApp(this)
+
+            try {
+                val launchIntent = packageManager.getLaunchIntentForPackage(PKG)
+                if (launchIntent != null) {
+                    launchIntent.addFlags(
+                        Intent.FLAG_ACTIVITY_NEW_TASK or
+                        Intent.FLAG_ACTIVITY_CLEAR_TOP or
+                        Intent.FLAG_ACTIVITY_SINGLE_TOP
+                    )
+                    startActivity(launchIntent)
+
+                    if (Store.splitScreen(this)) {
+                        Store.clearSplitFlow(this)
+                        Store.setSplitFlowStage(this, 1)
+                        Store.setSplitFlowAt(this, now + 1200L)
+                        Logger.add("132 seconds complete: earning app opened; swipe scheduled")
+                    } else {
+                        Logger.add("132 seconds complete: target game launched")
+                    }
+                } else {
+                    Logger.add("Target game launch intent nahi mila")
+                }
+            } catch (e: Exception) {
+                Logger.add("Target game launch error: " + e.message)
+            }
+            return
         }
 
         // Prefer Earning app window, even when another split-screen pane is focused.
