@@ -110,6 +110,20 @@ class MainActivity : Activity() {
         splitScreenSwitch.setPadding(0, dp(12), 0, dp(12))
         col.addView(splitScreenSwitch)
 
+        val cloningMethodSwitch = Switch(this)
+        cloningMethodSwitch.isChecked = Store.cloningMethod(this)
+        cloningMethodSwitch.text =
+            "Cloning Method — ${if (cloningMethodSwitch.isChecked) "ON" else "OFF"}"
+
+        cloningMethodSwitch.setOnCheckedChangeListener { _, enabled ->
+            Store.setCloningMethod(this, enabled)
+            cloningMethodSwitch.text =
+                "Cloning Method — ${if (enabled) "ON" else "OFF"}"
+        }
+
+        cloningMethodSwitch.setPadding(0, dp(12), 0, dp(12))
+        col.addView(cloningMethodSwitch)
+
         developerSettingsBtn = Button(this)
         developerSettingsBtn.text = "Developer Settings"
         developerSettingsBtn.setOnClickListener {

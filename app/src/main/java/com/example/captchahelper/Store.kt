@@ -261,6 +261,46 @@ object Store {
         p(c).edit().putBoolean("splitScreen", v).apply()
     }
 
+    fun cloningMethod(c: Context): Boolean =
+        p(c).getBoolean("cloningMethod", false)
+
+    fun setCloningMethod(c: Context, enabled: Boolean) {
+        p(c).edit().putBoolean("cloningMethod", enabled).apply()
+    }
+
+    fun cloneMethodStage(c: Context): Int =
+        p(c).getInt("cloneMethodStage", 0)
+
+    fun cloneMethodStep(c: Context): Int =
+        p(c).getInt("cloneMethodStep", 0)
+
+    fun startCloneMethod(c: Context) {
+        p(c).edit()
+            .putInt("cloneMethodStage", 1)
+            .putInt("cloneMethodStep", 0)
+            .putLong("cloneMethodAt", android.os.SystemClock.elapsedRealtime())
+            .commit()
+    }
+
+    fun advanceCloneMethod(c: Context) {
+        p(c).edit()
+            .putInt("cloneMethodStep", cloneMethodStep(c) + 1)
+            .putLong("cloneMethodAt",
+                android.os.SystemClock.elapsedRealtime() + 650L)
+            .commit()
+    }
+
+    fun cloneMethodAt(c: Context): Long =
+        p(c).getLong("cloneMethodAt", 0L)
+
+    fun clearCloneMethod(c: Context) {
+        p(c).edit()
+            .remove("cloneMethodStage")
+            .remove("cloneMethodStep")
+            .remove("cloneMethodAt")
+            .commit()
+    }
+
     // Guard for delayed split-screen Go Back actions.
     fun block(c: Context): Boolean =
         p(c).getBoolean("block", false)

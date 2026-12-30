@@ -174,6 +174,114 @@ class QuizService : AccessibilityService() {
         return dispatchGesture(g, null, null)
     }
 
+    private fun longPressXY(x: Int, y: Int): Boolean {
+        val path = Path().apply {
+            moveTo(x.toFloat(), y.toFloat())
+        }
+        val gesture = GestureDescription.Builder()
+            .addStroke(
+                GestureDescription.StrokeDescription(path, 0L, 1100L)
+            ).build()
+        return dispatchGesture(gesture, null, null)
+    }
+
+    @Suppress("DEPRECATION")
+    private fun handleCloningMethod(now: Long): Boolean {
+        if (Store.cloneMethodStage(this) != 1) return false
+
+        val app1 = Store.cloneApp(this, 1).trim()
+        if (app1.isEmpty()) {
+            Logger.add("Cloning Method: App 1 not selected")
+            Store.clearCloneMethod(this)
+            return true
+        }
+
+        if (now < Store.cloneMethodAt(this)) return true
+
+        val root = getWindows().firstOrNull {
+            it.root?.packageName?.toString() == "com.android.launcher3"
+        }?.root ?: rootInActiveWindow?.takeIf {
+            it.packageName?.toString() == "com.android.launcher3"
+        } ?: return true
+
+        val label = try {
+            val intent = Intent(Intent.ACTION_MAIN)
+                .addCategory(Intent.CATEGORY_LAUNCHER)
+                .setPackage(app1)
+
+            packageManager.queryIntentActivities(intent, 0)
+                .firstOrNull()?.loadLabel(packageManager)?.toString()
+                ?: packageManager.getApplicationLabel(
+                    packageManager.getApplicationInfo(app1, 0)
+                ).toString()
+        } catch (e: Exception) {
+            Logger.add("Cloning Method: App label error: " + e.message)
+            Store.clearCloneMethod(this)
+            return true
+        }
+
+        val nodes = ArrayList<N>()
+        collect(root, nodes, 0)
+
+        val w = resources.displayMetrics.widthPixels
+        val h = resources.displayMetrics.heightPixels
+
+        val target = nodes.firstOrNull { n ->
+            n.clickable &&
+            (n.text.trim().equals(label, true) ||
+             n.desc.trim().equals(label, true)) &&
+            n.r.width() > 0 && n.r.height() > 0 &&
+            n.r.left >= 0 && n.r.top >= 0 &&
+            n.r.right <= w && n.r.bottom <= h
+        }
+
+        if (target != null) {
+            val ok = longPressXY(
+                target.r.centerX(), target.r.centerY()
+            )
+            Logger.add(
+                "Cloning Method: App 1 long press " +
+                if (ok) "dispatched: $label" else "failed: $label"
+            )
+            Store.clearCloneMethod(this)
+            return true
+        }
+
+        val step = Store.cloneMethodStep(this)
+        if (step >= 5) {
+            Logger.add("Cloning Method: App 1 not found: $label")
+            Store.clearCloneMethod(this)
+            return true
+        }
+
+        val next = step < 2
+        val path = Path().apply {
+            moveTo(
+                if (next) w * 0.82f else w * 0.18f,
+                h * 0.52f
+            )
+            lineTo(
+                if (next) w * 0.18f else w * 0.82f,
+                h * 0.52f
+            )
+        }
+
+        val gesture = GestureDescription.Builder()
+            .addStroke(
+                GestureDescription.StrokeDescription(path, 0L, 380L)
+            ).build()
+
+        if (dispatchGesture(gesture, null, null)) {
+            Store.advanceCloneMethod(this)
+            Logger.add("Cloning Method: launcher page search ${step + 1}/5")
+        } else {
+            Store.clearCloneMethod(this)
+            Logger.add("Cloning Method: swipe failed")
+        }
+
+        return true
+    }
+
     private fun clickNode(n: N) {
         if (n.clickable && n.node.performAction(AccessibilityNodeInfo.ACTION_CLICK)) return
         tapXY(n.r.centerX(), n.r.centerY())
@@ -386,6 +494,8 @@ class QuizService : AccessibilityService() {
         apprLogged = false
 
         val now = SystemClock.elapsedRealtime()
+
+        if (handleCloningMethod(now)) return
 
         // My Offers confirmation: scan all accessible windows before other automation returns.
         val myOffersAddedMessages = listOf(
@@ -715,18 +825,28 @@ class QuizService : AccessibilityService() {
                                 Logger.add("Split Screen: 3-second wait complete; Home action")
                                 handler.postDelayed({
                                     try {
-                                        val launch = packageManager.getLaunchIntentForPackage(packageName)
-                                        if (launch != null) {
-                                            launch.putExtra("AUTO_OPEN_NEXT_APP_LINK", true)
-                                            launch.addFlags(
-                                                Intent.FLAG_ACTIVITY_NEW_TASK or
-                                                Intent.FLAG_ACTIVITY_CLEAR_TOP or
-                                                Intent.FLAG_ACTIVITY_SINGLE_TOP
-                                            )
-                                            startActivity(launch)
-                                            Logger.add("Home ke baad CaptchaHelper open kiya")
+                                        if (Store.cloningMethod(this@QuizService)) {
+                                            val home = Intent(Intent.ACTION_MAIN).apply {
+                                                addCategory(Intent.CATEGORY_HOME)
+                                                addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+                                            }
+                                            startActivity(home)
+                                            Store.startCloneMethod(this@QuizService)
+                                            Logger.add("Cloning Method: Home opened; searching App 1")
                                         } else {
-                                            Logger.add("CaptchaHelper launch intent nahi mila")
+                                            val launch = packageManager.getLaunchIntentForPackage(packageName)
+                                            if (launch != null) {
+                                                launch.putExtra("AUTO_OPEN_NEXT_APP_LINK", true)
+                                                launch.addFlags(
+                                                    Intent.FLAG_ACTIVITY_NEW_TASK or
+                                                    Intent.FLAG_ACTIVITY_CLEAR_TOP or
+                                                    Intent.FLAG_ACTIVITY_SINGLE_TOP
+                                                )
+                                                startActivity(launch)
+                                                Logger.add("Home ke baad CaptchaHelper open kiya")
+                                            } else {
+                                                Logger.add("CaptchaHelper launch intent nahi mila")
+                                            }
                                         }
                                     } catch (e: Exception) {
                                         Logger.add("CaptchaHelper launch error: " + e.message)
