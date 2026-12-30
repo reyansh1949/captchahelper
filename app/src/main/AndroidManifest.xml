@@ -31,6 +31,10 @@
             android:exported="false" />
 
         <activity
+            android:name=".AppCloneActivity"
+            android:exported="false" />
+
+        <activity
             android:name=".DeveloperSettingsActivity"
             android:exported="false" />
 

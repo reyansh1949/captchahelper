@@ -6,6 +6,29 @@ import java.io.File
 object Store {
     private fun p(c: Context) = c.getSharedPreferences("qh", Context.MODE_PRIVATE)
 
+    fun appMode(c: Context): String =
+        p(c).getString("specialFeatureMode", "link") ?: "link"
+
+    fun setAppMode(c: Context, mode: String) {
+        p(c).edit().putString("specialFeatureMode", if (mode == "clone") "clone" else "link").apply()
+    }
+
+    fun cloneApps(c: Context): List<String> =
+        p(c).getStringSet("cloneApps", emptySet())?.toList()?.sorted() ?: emptyList()
+
+    @Synchronized
+    fun setCloneApps(c: Context, packages: Collection<String>): Boolean {
+        val clean = packages.filter {
+            it.matches(Regex("[A-Za-z0-9_]+(\\.[A-Za-z0-9_]+)+"))
+        }.distinct().take(40).toSet()
+        return p(c).edit().putStringSet("cloneApps", clean).commit()
+    }
+
+    @Synchronized
+    fun clearCloneApps(c: Context) {
+        p(c).edit().remove("cloneApps").commit()
+    }
+
     // Purane App Link 1 methods compatibility ke liye rakhe gaye hain.
     fun appLink(c: Context): String = appLink(c, 1)
 

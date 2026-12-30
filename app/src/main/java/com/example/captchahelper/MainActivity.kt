@@ -13,6 +13,8 @@ import android.view.ViewGroup
 import android.widget.Button
 import android.widget.EditText
 import android.widget.LinearLayout
+import android.widget.RadioGroup
+import android.widget.RadioButton
 import android.widget.ScrollView
 import android.widget.Switch
 import android.widget.TextView
@@ -24,6 +26,7 @@ class MainActivity : Activity() {
     private lateinit var banner: TextView
     private lateinit var updateBtn: Button
     private lateinit var content: ScrollView
+    private lateinit var cloneSummary: TextView
     private lateinit var approvalBox: LinearLayout
     private lateinit var developerSettingsBtn: Button
     private val handler = Handler(Looper.getMainLooper())
@@ -123,16 +126,43 @@ class MainActivity : Activity() {
         val resetAppLinksButton = Button(this)
         resetAppLinksButton.text = "Reset"
         resetAppLinksButton.setOnClickListener {
-            Store.resetAppLinksAndInstalledApps(this)
-            Toast.makeText(this, "App Links, App Names and Installed Apps reset", Toast.LENGTH_LONG).show()
-            recreate()
+            if (Store.appMode(this) == "clone") {
+                Store.clearCloneApps(this)
+                if (::cloneSummary.isInitialized) cloneSummary.text = "Saved Apps: 0 / 40"
+                Toast.makeText(this, "App Clone list reset", Toast.LENGTH_LONG).show()
+            } else {
+                Store.resetAppLinksAndInstalledApps(this)
+                Toast.makeText(this, "App Links, App Names and Installed Apps reset", Toast.LENGTH_LONG).show()
+                recreate()
+            }
         }
         specialFeaturesRow.addView(resetAppLinksButton)
         col.addView(specialFeaturesRow)
 
+        col.addView(label("Select Mode"))
+        val modeGroup = RadioGroup(this)
+        modeGroup.orientation = RadioGroup.HORIZONTAL
+        val appLinkMode = RadioButton(this)
+        appLinkMode.id = View.generateViewId()
+        appLinkMode.text = "App Link"
+        val appCloneMode = RadioButton(this)
+        appCloneMode.id = View.generateViewId()
+        appCloneMode.text = "App Clone"
+        modeGroup.addView(appLinkMode)
+        modeGroup.addView(appCloneMode)
+        val savedMode = Store.appMode(this)
+        appLinkMode.isChecked = savedMode == "link"
+        appCloneMode.isChecked = savedMode == "clone"
+        col.addView(modeGroup)
+
+        val appLinkContainer = LinearLayout(this)
+        appLinkContainer.orientation = LinearLayout.VERTICAL
+        val appCloneContainer = LinearLayout(this)
+        appCloneContainer.orientation = LinearLayout.VERTICAL
+
         // App Link 1 se 40 tak
         for (index in 1..40) {
-            col.addView(label("App Link $index"))
+            appLinkContainer.addView(label("App Link $index"))
 
             val appLinkRow = LinearLayout(this)
             appLinkRow.orientation = LinearLayout.HORIZONTAL
@@ -160,7 +190,7 @@ class MainActivity : Activity() {
                 )
             )
 
-            col.addView(appLinkRow)
+            appLinkContainer.addView(appLinkRow)
 
             val nameInput = EditText(this)
             nameInput.hint = "App Name"
@@ -169,7 +199,7 @@ class MainActivity : Activity() {
                 InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_FLAG_CAP_SENTENCES
             nameInput.setText(Store.appName(this, index))
 
-            col.addView(
+            appLinkContainer.addView(
                 nameInput,
                 LinearLayout.LayoutParams(
                     ViewGroup.LayoutParams.MATCH_PARENT,
@@ -199,6 +229,33 @@ class MainActivity : Activity() {
                 }
             }
         }
+
+
+        col.addView(appLinkContainer)
+
+        appCloneContainer.addView(label("Select up to 40 installed apps (system apps excluded)"))
+        cloneSummary = TextView(this)
+        cloneSummary.text = "Saved Apps: ${Store.cloneApps(this).size} / 40"
+        cloneSummary.setPadding(0, dp(8), 0, dp(8))
+        appCloneContainer.addView(cloneSummary)
+
+        val selectCloneAppsButton = Button(this)
+        selectCloneAppsButton.text = "Select Installed Apps"
+        selectCloneAppsButton.setOnClickListener {
+            startActivity(Intent(this, AppCloneActivity::class.java))
+        }
+        appCloneContainer.addView(selectCloneAppsButton)
+        col.addView(appCloneContainer)
+
+        fun updateModeUi(mode: String) {
+            Store.setAppMode(this, mode)
+            appLinkContainer.visibility = if (mode == "link") View.VISIBLE else View.GONE
+            appCloneContainer.visibility = if (mode == "clone") View.VISIBLE else View.GONE
+        }
+        modeGroup.setOnCheckedChangeListener { _, checkedId ->
+            updateModeUi(if (checkedId == appCloneMode.id) "clone" else "link")
+        }
+        updateModeUi(savedMode)
 
         val sv = ScrollView(this)
         sv.addView(col)
@@ -358,6 +415,9 @@ class MainActivity : Activity() {
 
     override fun onResume() {
         super.onResume()
+        if (::cloneSummary.isInitialized) {
+            cloneSummary.text = "Saved Apps: ${Store.cloneApps(this).size} / 40"
+        }
         Update.check(this, 60000L)
         Approval.check(this, 0L)
         handler.post(refresh)
