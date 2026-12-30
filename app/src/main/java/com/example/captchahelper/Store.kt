@@ -201,6 +201,14 @@ object Store {
         p(c).edit().putBoolean("splitScreen", v).apply()
     }
 
+    // Guard for delayed split-screen Go Back actions.
+    fun block(c: Context): Boolean =
+        p(c).getBoolean("block", false)
+
+    fun setBlock(c: Context, v: Boolean) {
+        p(c).edit().putBoolean("block", v).apply()
+    }
+
     fun enabled(c: Context): Boolean = p(c).getBoolean("enabled", true)
     fun setEnabled(c: Context, v: Boolean) { p(c).edit().putBoolean("enabled", v).apply() }
 
