@@ -61,7 +61,9 @@ object Store {
 
     @Synchronized
     fun clearCloneApps(c: Context) {
-        val editor = p(c).edit().remove("cloneApps")
+        val editor = p(c).edit()
+            .remove("cloneApps")
+            .putInt("nextCloneIndex", 1)
         for (slot in 1..40) editor.remove("cloneApp$slot")
         editor.commit()
     }
@@ -94,6 +96,16 @@ object Store {
         val prefs = p(c)
         val current = prefs.getInt("nextAppLinkIndex", 1).coerceIn(1, 41)
         prefs.edit().putInt("nextAppLinkIndex", (current + 1).coerceAtMost(41)).apply()
+    }
+
+    // App Clone sequence: same My Offers trigger, independent counter.
+    fun nextCloneIndex(c: Context): Int =
+        p(c).getInt("nextCloneIndex", 1).coerceIn(1, 41)
+
+    fun advanceCloneIndex(c: Context) {
+        val prefs = p(c)
+        val current = prefs.getInt("nextCloneIndex", 1).coerceIn(1, 41)
+        prefs.edit().putInt("nextCloneIndex", (current + 1).coerceAtMost(41)).apply()
     }
 
     @Synchronized

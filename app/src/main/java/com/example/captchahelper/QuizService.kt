@@ -519,9 +519,15 @@ class QuizService : AccessibilityService() {
         if (myOffersAddedEarly) {
             if (!myOffersAddedBack) {
                 myOffersAddedBack = true
-                val completedIndex = Store.nextAppLinkIndex(this)
-                Store.advanceAppLinkIndex(this)
-                Logger.add("My Offers confirmation detected for App Link $completedIndex; next link: ${Store.nextAppLinkIndex(this)}")
+                if (Store.appMode(this) == "clone") {
+                    val completedIndex = Store.nextCloneIndex(this)
+                    Store.advanceCloneIndex(this)
+                    Logger.add("My Offers confirmation detected for App Clone App $completedIndex; next clone: ${Store.nextCloneIndex(this)}")
+                } else {
+                    val completedIndex = Store.nextAppLinkIndex(this)
+                    Store.advanceAppLinkIndex(this)
+                    Logger.add("My Offers confirmation detected for App Link $completedIndex; next link: ${Store.nextAppLinkIndex(this)}")
+                }
                 Logger.add("My Offers: starting 5 Back presses")
                 startMyOffersBackSequence()
             }
