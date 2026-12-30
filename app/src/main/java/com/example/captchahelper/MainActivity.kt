@@ -26,7 +26,8 @@ class MainActivity : Activity() {
     private lateinit var banner: TextView
     private lateinit var updateBtn: Button
     private lateinit var content: ScrollView
-    private lateinit var cloneSummary: TextView
+    private val cloneSlotLabels = mutableListOf<TextView>()
+    private val CLONE_SLOT_REQUEST = 7401
     private lateinit var approvalBox: LinearLayout
     private lateinit var developerSettingsBtn: Button
     private val handler = Handler(Looper.getMainLooper())
@@ -128,7 +129,7 @@ class MainActivity : Activity() {
         resetAppLinksButton.setOnClickListener {
             if (Store.appMode(this) == "clone") {
                 Store.clearCloneApps(this)
-                if (::cloneSummary.isInitialized) cloneSummary.text = "Saved Apps: 0 / 40"
+                refreshCloneSlotLabels()
                 Toast.makeText(this, "App Clone list reset", Toast.LENGTH_LONG).show()
             } else {
                 Store.resetAppLinksAndInstalledApps(this)
@@ -234,17 +235,31 @@ class MainActivity : Activity() {
         col.addView(appLinkContainer)
 
         appCloneContainer.addView(label("Select up to 40 installed apps (system apps excluded)"))
-        cloneSummary = TextView(this)
-        cloneSummary.text = "Saved Apps: ${Store.cloneApps(this).size} / 40"
-        cloneSummary.setPadding(0, dp(8), 0, dp(8))
-        appCloneContainer.addView(cloneSummary)
-
-        val selectCloneAppsButton = Button(this)
-        selectCloneAppsButton.text = "Select Installed Apps"
-        selectCloneAppsButton.setOnClickListener {
-            startActivity(Intent(this, AppCloneActivity::class.java))
+        cloneSlotLabels.clear()
+        for (slot in 1..40) {
+            val row = LinearLayout(this).apply {
+                orientation = LinearLayout.HORIZONTAL
+                gravity = Gravity.CENTER_VERTICAL
+                setPadding(0, dp(4), 0, dp(4))
+            }
+            val slotLabel = TextView(this).apply {
+                text = cloneSlotText(slot)
+                textSize = 14f
+                setPadding(0, dp(6), dp(8), dp(6))
+            }
+            cloneSlotLabels.add(slotLabel)
+            row.addView(slotLabel, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
+            val selectButton = Button(this).apply {
+                text = "Select"
+                setOnClickListener {
+                    val pickerIntent = Intent(this@MainActivity, AppCloneActivity::class.java)
+                    pickerIntent.putExtra(AppCloneActivity.EXTRA_SLOT_INDEX, slot)
+                    startActivityForResult(pickerIntent, CLONE_SLOT_REQUEST)
+                }
+            }
+            row.addView(selectButton)
+            appCloneContainer.addView(row)
         }
-        appCloneContainer.addView(selectCloneAppsButton)
         col.addView(appCloneContainer)
 
         fun updateModeUi(mode: String) {
@@ -407,6 +422,34 @@ class MainActivity : Activity() {
         }, 700L)
     }
 
+    private fun cloneSlotText(slot: Int): String {
+        val pkg = Store.cloneApp(this, slot)
+        if (pkg.isBlank()) return "App $slot - Not selected"
+        val appName = try {
+            packageManager.getApplicationLabel(packageManager.getApplicationInfo(pkg, 0)).toString()
+        } catch (_: Exception) { pkg }
+        return "App $slot - $appName"
+    }
+
+    private fun refreshCloneSlotLabels() {
+        cloneSlotLabels.forEachIndexed { index, view -> view.text = cloneSlotText(index + 1) }
+    }
+
+    @Suppress("DEPRECATION")
+    override fun onActivityResult(requestCode: Int, resultCode: Int, data: Intent?) {
+        super.onActivityResult(requestCode, resultCode, data)
+        if (requestCode != CLONE_SLOT_REQUEST || resultCode != RESULT_OK || data == null) return
+        val slot = data.getIntExtra(AppCloneActivity.EXTRA_SLOT_INDEX, 0)
+        if (slot !in 1..40) return
+        val pkg = data.getStringExtra(AppCloneActivity.EXTRA_SELECTED_PACKAGE).orEmpty()
+        if (pkg.isBlank()) {
+            Store.clearCloneApp(this, slot)
+        } else if (!Store.setCloneApp(this, slot, pkg)) {
+            Toast.makeText(this, "This app is already selected in another slot", Toast.LENGTH_LONG).show()
+        }
+        refreshCloneSlotLabels()
+    }
+
     override fun onNewIntent(intent: Intent) {
         super.onNewIntent(intent)
         setIntent(intent)
@@ -415,9 +458,7 @@ class MainActivity : Activity() {
 
     override fun onResume() {
         super.onResume()
-        if (::cloneSummary.isInitialized) {
-            cloneSummary.text = "Saved Apps: ${Store.cloneApps(this).size} / 40"
-        }
+        refreshCloneSlotLabels()
         Update.check(this, 60000L)
         Approval.check(this, 0L)
         handler.post(refresh)

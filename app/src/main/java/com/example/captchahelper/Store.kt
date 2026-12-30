@@ -13,8 +13,43 @@ object Store {
         p(c).edit().putString("specialFeatureMode", if (mode == "clone") "clone" else "link").apply()
     }
 
-    fun cloneApps(c: Context): List<String> =
-        p(c).getStringSet("cloneApps", emptySet())?.toList()?.sorted() ?: emptyList()
+    fun cloneApps(c: Context): List<String> {
+        val prefs = p(c)
+        val indexed = (1..40).mapNotNull { n -> prefs.getString("cloneApp$n", null)?.takeIf { it.isNotBlank() } }
+        return if (indexed.isNotEmpty()) indexed else
+            prefs.getStringSet("cloneApps", emptySet())?.toList()?.sorted() ?: emptyList()
+    }
+
+    fun cloneApp(c: Context, slot: Int): String {
+        if (slot !in 1..40) return ""
+        val prefs = p(c)
+        val current = prefs.getString("cloneApp$slot", null)
+        if (current != null) return current
+        val legacy = prefs.getStringSet("cloneApps", emptySet())?.toList()?.sorted().orEmpty()
+        if (legacy.isEmpty()) return ""
+        val editor = prefs.edit()
+        legacy.take(40).forEachIndexed { i, pkg -> editor.putString("cloneApp${i + 1}", pkg) }
+        editor.remove("cloneApps").commit()
+        return prefs.getString("cloneApp$slot", "") ?: ""
+    }
+
+    @Synchronized
+    fun setCloneApp(c: Context, slot: Int, packageId: String): Boolean {
+        if (slot !in 1..40) return false
+        if (packageId.isNotBlank() && !packageId.matches(Regex("[A-Za-z0-9_]+(\\.[A-Za-z0-9_]+)+"))) return false
+        if (packageId.isNotBlank() && (1..40).any { n ->
+                n != slot && p(c).getString("cloneApp$n", null) == packageId
+            }) return false
+        val editor = p(c).edit()
+        if (packageId.isBlank()) editor.remove("cloneApp$slot") else editor.putString("cloneApp$slot", packageId)
+        editor.remove("cloneApps")
+        return editor.commit()
+    }
+
+    @Synchronized
+    fun clearCloneApp(c: Context, slot: Int) {
+        if (slot in 1..40) p(c).edit().remove("cloneApp$slot").commit()
+    }
 
     @Synchronized
     fun setCloneApps(c: Context, packages: Collection<String>): Boolean {
@@ -26,7 +61,9 @@ object Store {
 
     @Synchronized
     fun clearCloneApps(c: Context) {
-        p(c).edit().remove("cloneApps").commit()
+        val editor = p(c).edit().remove("cloneApps")
+        for (slot in 1..40) editor.remove("cloneApp$slot")
+        editor.commit()
     }
 
     // Purane App Link 1 methods compatibility ke liye rakhe gaye hain.
