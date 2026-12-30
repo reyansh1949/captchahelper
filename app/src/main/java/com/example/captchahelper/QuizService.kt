@@ -75,6 +75,10 @@ class QuizService : AccessibilityService() {
     private var lastTargetSeenAt = 0L
     private var lastFirstAppRetryAt = 0L
 
+    // HOME_TEXT_REPEAT_PATCH
+    private var homeTextLastTap = 0L
+    private var homeTextScenario = ""
+
     private var backs = 0
     private var wasAd = false
     private var answersRaw = "\u0000"
@@ -160,13 +164,13 @@ class QuizService : AccessibilityService() {
     }
 
     // ---------- tap ----------
-    private fun tapXY(x: Int, y: Int) {
+    private fun tapXY(x: Int, y: Int): Boolean {
         val p = Path()
         p.moveTo(x.toFloat(), y.toFloat())
         val g = GestureDescription.Builder()
             .addStroke(GestureDescription.StrokeDescription(p, 0L, 50L))
             .build()
-        dispatchGesture(g, null, null)
+        return dispatchGesture(g, null, null)
     }
 
     private fun clickNode(n: N) {
@@ -615,39 +619,49 @@ class QuizService : AccessibilityService() {
                 splitGoBackHandled = true
                 lastGoBackLaunch = now
 
-                Logger.add("Split Screen: Go Back detected; 3-second delay")
-                goBackActionPending = true
+                if (Store.block(this)) {
+                    Logger.add("Block ON: split-screen Double Go Back action skipped; Home text detection continues")
+                } else {
+                    goBackActionPending = true
+                    Logger.add("Split Screen: Go Back detected; 3-second delay started")
 
-                handler.postDelayed({
-                    try {
-
-                        handler.postDelayed({
-                            try {
-                                val launch = packageManager.getLaunchIntentForPackage(packageName)
-                                if (launch != null) {
-                                    launch.putExtra("AUTO_OPEN_NEXT_APP_LINK", true)
-                                    launch.addFlags(
-                                        Intent.FLAG_ACTIVITY_NEW_TASK or
-                                        Intent.FLAG_ACTIVITY_CLEAR_TOP or
-                                        Intent.FLAG_ACTIVITY_SINGLE_TOP
-                                    )
-                                    startActivity(launch)
-                                    Logger.add("Home ke 700ms baad CaptchaHelper open kiya")
-                                } else {
-                                    Logger.add("CaptchaHelper launch intent nahi mila")
-                                }
-                            } catch (e: Exception) {
-                                Logger.add("CaptchaHelper launch error: " + e.message)
-                            } finally {
+                    handler.postDelayed({
+                        try {
+                            if (!Store.block(this@QuizService)) {
+                                Logger.add("Split Screen: 3-second wait complete; Home action")
+                                handler.postDelayed({
+                                    try {
+                                        val launch = packageManager.getLaunchIntentForPackage(packageName)
+                                        if (launch != null) {
+                                            launch.putExtra("AUTO_OPEN_NEXT_APP_LINK", true)
+                                            launch.addFlags(
+                                                Intent.FLAG_ACTIVITY_NEW_TASK or
+                                                Intent.FLAG_ACTIVITY_CLEAR_TOP or
+                                                Intent.FLAG_ACTIVITY_SINGLE_TOP
+                                            )
+                                            startActivity(launch)
+                                            Logger.add("Home ke baad CaptchaHelper open kiya")
+                                        } else {
+                                            Logger.add("CaptchaHelper launch intent nahi mila")
+                                        }
+                                    } catch (e: Exception) {
+                                        Logger.add("CaptchaHelper launch error: " + e.message)
+                                    } finally {
+                                        goBackActionPending = false
+                                    }
+                                }, 700L)
+                            } else {
                                 goBackActionPending = false
+                                Logger.add("Block ON: delayed split-screen Go Back action skipped")
                             }
-                        }, 700L)
-                    } catch (e: Exception) {
-                        Logger.add("Split Go Back action error: " + e.message)
-                        goBackActionPending = false
-                    }
-                }, 3000L)
-                return
+                        } catch (e: Exception) {
+                            goBackActionPending = false
+                            Logger.add("Delayed split-screen Go Back error: " + e.message)
+                        }
+                    }, 3000L)
+                }
+
+                if (!Store.block(this)) return
             }
         } else {
             splitGoBackHandled = false
@@ -769,6 +783,56 @@ class QuizService : AccessibilityService() {
 
         val nodes = ArrayList<N>()
         collect(root, nodes, 0)
+
+        // HOME_TEXT_REPEAT_PATCH: text-only paired screen detection.
+        val homeScenarios = listOf(
+            listOf("Report a Problem", "Let us know if something isn't working"),
+            listOf("Your Balance", "Manage your earnings"),
+            listOf("Events", "Giveaways"),
+            listOf("Tasks", "My Submissions")
+        )
+
+        val visibleHomeScenario = homeScenarios.firstOrNull { pair ->
+            pair.all { required ->
+                nodes.any { n ->
+                    n.text.trim().equals(required, ignoreCase = true) &&
+                    (
+                        n.cls.endsWith("TextView") ||
+                        (required == "My Submissions" && n.cls.endsWith("Button") && n.clickable)
+                    )
+                }
+            }
+        }?.joinToString("|") ?: ""
+
+        if (visibleHomeScenario.isEmpty()) {
+            homeTextScenario = ""
+            homeTextLastTap = 0L
+        } else {
+            if (homeTextScenario != visibleHomeScenario) {
+                homeTextScenario = visibleHomeScenario
+                homeTextLastTap = 0L
+            }
+
+            val homeButton = nodes.firstOrNull {
+                it.cls.endsWith("Button") &&
+                it.text.trim().equals("Home", ignoreCase = true) &&
+                it.clickable
+            }
+
+            if (homeButton != null &&
+                (homeTextLastTap == 0L || now - homeTextLastTap >= 2000L)
+            ) {
+                val x = homeButton.r.centerX()
+                val y = homeButton.r.centerY()
+
+                if (tapXY(x, y)) {
+                    homeTextLastTap = now
+                    Logger.add("Home text scenario: center gesture tap dispatched")
+                } else {
+                    Logger.add("Home text scenario: gesture dispatch failed")
+                }
+            }
+        }
 
 
 
