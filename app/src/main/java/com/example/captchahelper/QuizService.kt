@@ -196,7 +196,6 @@ class QuizService : AccessibilityService() {
         }
 
         val app1 = Store.cloneApp(this, 1).trim()
-        val targetPackage = "com.quiz.earn.money.game"
 
         if (app1.isEmpty()) {
             Logger.add("Cloning Method: App 1 not selected")
@@ -297,39 +296,40 @@ class QuizService : AccessibilityService() {
             }
 
             2 -> {
-                try {
-                    val appIntent =
-                        packageManager.getLaunchIntentForPackage(app1)
+                val roots = getWindows().mapNotNull { it.root } +
+                    listOfNotNull(rootInActiveWindow)
 
-                    if (appIntent == null) {
-                        Logger.add("Cloning Method: App 1 launch intent not found")
-                        Store.clearCloneMethod(this)
-                        return true
+                var captchaNode: N? = null
+
+                for (root in roots) {
+                    val nodes = ArrayList<N>()
+                    collect(root, nodes, 0)
+
+                    captchaNode = nodes.firstOrNull { n ->
+                        n.cls == "android.widget.TextView" &&
+                        n.clickable &&
+                        (
+                            n.text.trim() == "Ⅱ·Captcha Earn" ||
+                            n.desc.trim() == "Ⅱ·Captcha Earn"
+                        )
                     }
 
-                    appIntent.addFlags(
-                        Intent.FLAG_ACTIVITY_NEW_TASK or
-                        Intent.FLAG_ACTIVITY_CLEAR_TOP or
-                        Intent.FLAG_ACTIVITY_SINGLE_TOP
-                    )
-
-                    startActivity(appIntent)
-                    Store.setCloneMethodStep(this, 3)
-                    Store.setCloneMethodAt(this, now + 500L)
-                    Logger.add("Cloning Method: Waiting for App 1 foreground")
-                } catch (e: Exception) {
-                    Logger.add("Cloning Method: App 1 launch error: ${e.message}")
-                    Store.clearCloneMethod(this)
+                    if (captchaNode != null) break
                 }
+
+                val exactNode = captchaNode ?: return false
+                clickNode(exactNode)
+
+                Store.setCloneMethodStep(this, 3)
+                Store.setCloneMethodAt(this, now + 1000L)
+
+                Logger.add(
+                    "Cloning Method: Exact Captcha Earn TextView clicked"
+                )
                 return true
             }
 
             3 -> {
-                val foregroundPackage =
-                    rootInActiveWindow?.packageName?.toString() ?: ""
-
-                if (foregroundPackage != app1) return false
-
                 val w = resources.displayMetrics.widthPixels.toFloat()
                 val h = resources.displayMetrics.heightPixels.toFloat()
 
@@ -371,13 +371,17 @@ class QuizService : AccessibilityService() {
                                 this@QuizService,
                                 SystemClock.elapsedRealtime() + 700L
                             )
-                            Logger.add("Cloning Method: Three-finger swipe completed; waiting for Home")
+                            Logger.add(
+                                "Cloning Method: Three-finger gesture completed"
+                            )
                         }
 
                         override fun onCancelled(
                             cancelledGesture: GestureDescription
                         ) {
-                            Logger.add("Cloning Method: Three-finger swipe cancelled")
+                            Logger.add(
+                                "Cloning Method: Three-finger gesture cancelled"
+                            )
                             Store.clearCloneMethod(this@QuizService)
                         }
                     },
@@ -385,43 +389,47 @@ class QuizService : AccessibilityService() {
                 )
 
                 if (!dispatched) {
-                    Logger.add("Cloning Method: Three-finger swipe dispatch failed")
+                    Logger.add(
+                        "Cloning Method: Three-finger gesture dispatch failed"
+                    )
                     Store.clearCloneMethod(this)
                 } else {
-                    Logger.add("Cloning Method: Three simultaneous upward strokes dispatched")
+                    Logger.add(
+                        "Cloning Method: Three-finger gesture dispatched"
+                    )
                 }
                 return true
             }
 
             4 -> {
-                val foregroundPackage =
-                    rootInActiveWindow?.packageName?.toString() ?: ""
+                val roots = getWindows().mapNotNull { it.root } +
+                    listOfNotNull(rootInActiveWindow)
 
-                if (foregroundPackage != homePackage) return false
+                var quizNode: N? = null
 
-                try {
-                    val targetIntent =
-                        packageManager.getLaunchIntentForPackage(targetPackage)
+                for (root in roots) {
+                    val nodes = ArrayList<N>()
+                    collect(root, nodes, 0)
 
-                    if (targetIntent == null) {
-                        Logger.add("Cloning Method: Target package launch intent not found")
-                        Store.clearCloneMethod(this)
-                        return true
+                    quizNode = nodes.firstOrNull { n ->
+                        n.cls == "android.widget.TextView" &&
+                        n.clickable &&
+                        (
+                            n.text.trim() == "Ⅱ·Quiz & Earn" ||
+                            n.desc.trim() == "Ⅱ·Quiz & Earn"
+                        )
                     }
 
-                    targetIntent.addFlags(
-                        Intent.FLAG_ACTIVITY_NEW_TASK or
-                        Intent.FLAG_ACTIVITY_CLEAR_TOP or
-                        Intent.FLAG_ACTIVITY_SINGLE_TOP
-                    )
-
-                    startActivity(targetIntent)
-                    Logger.add("Cloning Method: Home detected; target app launched")
-                    Store.clearCloneMethod(this)
-                } catch (e: Exception) {
-                    Logger.add("Cloning Method: Target launch error: ${e.message}")
-                    Store.clearCloneMethod(this)
+                    if (quizNode != null) break
                 }
+
+                val exactNode = quizNode ?: return false
+                clickNode(exactNode)
+
+                Logger.add(
+                    "Cloning Method: Exact Quiz & Earn TextView clicked"
+                )
+                Store.clearCloneMethod(this)
                 return true
             }
 
