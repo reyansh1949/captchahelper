@@ -314,6 +314,7 @@ class QuizService : AccessibilityService() {
                     n.clickable
                 } ?: return false
 
+                logLauncherHierarchy(captchaEarnNode, "CAPTCHA_ICON")
                 if (!clickNode(captchaEarnNode)) return false
 
                 Store.setCloneMethodStep(this, 3)
@@ -410,6 +411,7 @@ class QuizService : AccessibilityService() {
                     n.clickable
                 } ?: return false
 
+                logLauncherHierarchy(quizEarnNode, "QUIZ_ICON")
                 if (!clickNode(quizEarnNode)) return false
 
                 Logger.add("Cloning Method: Home Quiz & Earn TextView clicked")
@@ -421,6 +423,28 @@ class QuizService : AccessibilityService() {
                 Store.clearCloneMethod(this)
                 return true
             }
+        }
+    }
+
+    private fun logLauncherHierarchy(n: N, tag: String) {
+        var current: AccessibilityNodeInfo? = n.node
+        var level = 0
+
+        while (current != null && level < 6) {
+            val r = Rect()
+            current.getBoundsInScreen(r)
+
+            Logger.add(
+                "$tag level=$level " +
+                "class=${current.className} " +
+                "text=${current.text} " +
+                "desc=${current.contentDescription} " +
+                "clickable=${current.isClickable} " +
+                "bounds=$r"
+            )
+
+            current = current.parent
+            level++
         }
     }
 
