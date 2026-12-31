@@ -66,6 +66,8 @@ class QuizService : AccessibilityService() {
     private var lastGoBackLaunch = 0L
     private var splitGoBackHandled = false
     private var switchExitBackHandled = false
+    private var switchExitFlowStage = 0
+    private var switchExitFlowAt = 0L
     private var goBackActionPending = false
     private var lastVivoBackAt = 0L
     private var adSeen = 0L
@@ -912,43 +914,137 @@ class QuizService : AccessibilityService() {
         // Never process Telegram or dispatch gestures to its window.
         val accessibleWindows = getWindows()
 
-        // Vivo Switch apps / Exit app popup detection.
-        // Back only when both clickable rows and target app window exist.
+        // Vivo Switch Apps / Exit apps -> Recent Apps -> Home.
+        // Either exact row can trigger the sequence. Never press Back here.
         val switchExitPopup = accessibleWindows.any { window ->
-            if (window.root?.packageName?.toString() != "com.android.systemui") {
-                false
-            } else {
-                val popupNodes = ArrayList<N>()
-                collect(window.root!!, popupNodes, 0)
+            val popupRoot = window.root ?: return@any false
+            if (popupRoot.packageName?.toString() != "com.android.systemui") {
+                return@any false
+            }
 
-                val switchApps = popupNodes.any {
-                    it.clickable &&
-                    it.r.left == 336 && it.r.top == 197 &&
-                    it.r.right == 744 && it.r.bottom == 329
-                }
+            val popupNodes = ArrayList<N>()
+            collect(popupRoot, popupNodes, 0)
 
-                val exitApp = popupNodes.any {
-                    it.clickable &&
-                    it.r.left == 336 && it.r.top == 330 &&
-                    it.r.right == 744 && it.r.bottom == 462
-                }
+            popupNodes.any { n ->
+                if (!n.clickable) return@any false
 
-                switchApps && exitApp
+                val matchingText =
+                    n.text.trim().equals("Switch Apps", true) ||
+                    n.desc.trim().equals("Switch Apps", true) ||
+                    n.text.trim().equals("Exit apps", true) ||
+                    n.desc.trim().equals("Exit apps", true)
+
+                val matchingBounds =
+                    (n.r.left == 336 && n.r.top == 197 &&
+                     n.r.right == 744 && n.r.bottom == 329) ||
+                    (n.r.left == 336 && n.r.top == 330 &&
+                     n.r.right == 744 && n.r.bottom == 462)
+
+                matchingText && matchingBounds
             }
         }
 
-        val earningWindowPresent = accessibleWindows.any {
-            it.root?.packageName?.toString() == PKG
-        }
-
-        if (switchExitPopup && earningWindowPresent) {
-            if (!switchExitBackHandled) {
-                switchExitBackHandled = true
-                Logger.add("Switch apps + Exit app detected; CaptchaHelper Back kiya")
-                back()
-            }
-        } else {
+        if (!switchExitPopup && switchExitFlowStage == 0) {
             switchExitBackHandled = false
+        }
+
+        if (switchExitPopup &&
+            switchExitFlowStage == 0 &&
+            !switchExitBackHandled
+        ) {
+            switchExitBackHandled = true
+
+            if (Store.cloningMethod(this) &&
+                Store.appMode(this) == "clone" &&
+                Store.cloneMethodStage(this) == 0
+            ) {
+                if (performGlobalAction(GLOBAL_ACTION_RECENTS)) {
+                    switchExitFlowStage = 1
+                    switchExitFlowAt = now + 700L
+                    Logger.add(
+                        "Switch Apps/Exit apps detected; Recent Apps opened"
+                    )
+                } else {
+                    switchExitBackHandled = false
+                    Logger.add("Recent Apps open action failed")
+                }
+                return
+            }
+        }
+
+        if (switchExitFlowStage == 1 && now >= switchExitFlowAt) {
+            val width = resources.displayMetrics.widthPixels.toFloat()
+            val height = resources.displayMetrics.heightPixels.toFloat()
+
+            val path = Path().apply {
+                moveTo(width * 0.50f, height * 0.85f)
+                lineTo(width * 0.50f, height * 0.20f)
+            }
+
+            val gesture = GestureDescription.Builder()
+                .addStroke(
+                    GestureDescription.StrokeDescription(path, 0L, 450L)
+                )
+                .build()
+
+            val accepted = dispatchGesture(
+                gesture,
+                object : GestureResultCallback() {
+                    override fun onCompleted(
+                        gestureDescription: GestureDescription?
+                    ) {
+                        switchExitFlowStage = 2
+                        switchExitFlowAt =
+                            SystemClock.elapsedRealtime() + 500L
+                        Logger.add(
+                            "Recent Apps: middle bottom-to-top swipe completed"
+                        )
+                    }
+
+                    override fun onCancelled(
+                        gestureDescription: GestureDescription?
+                    ) {
+                        switchExitFlowStage = 0
+                        switchExitFlowAt = 0L
+                        switchExitBackHandled = false
+                        Logger.add("Recent Apps swipe cancelled")
+                    }
+                },
+                null
+            )
+
+            if (!accepted) {
+                switchExitFlowStage = 0
+                switchExitFlowAt = 0L
+                switchExitBackHandled = false
+                Logger.add("Recent Apps swipe dispatch failed")
+            }
+            return
+        }
+
+        if (switchExitFlowStage == 2 && now >= switchExitFlowAt) {
+            val homeIntent = Intent(Intent.ACTION_MAIN)
+                .addCategory(Intent.CATEGORY_HOME)
+
+            val homePackage = packageManager.resolveActivity(
+                homeIntent, 0
+            )?.activityInfo?.packageName ?: "com.android.launcher3"
+
+            val homeVisible = accessibleWindows.any { window ->
+                window.root?.packageName?.toString() == homePackage
+            } || rootInActiveWindow?.packageName?.toString() == homePackage
+
+            if (homeVisible) {
+                switchExitFlowStage = 0
+                switchExitFlowAt = 0L
+                Store.startCloneMethod(this)
+                Logger.add(
+                    "Home detected after Recent Apps swipe; cloning sequence started"
+                )
+            } else {
+                switchExitFlowAt = now + 300L
+            }
+            return
         }
 
         // Split Screen: alag-alag app windows mein Go Back detect karo.
