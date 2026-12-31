@@ -936,23 +936,14 @@ class QuizService : AccessibilityService() {
                     false
                 } else {
                     var current: AccessibilityNodeInfo? = n.node
-                    var matchedBounds = false
+                    var clickableTargetFound = false
 
-                    while (current != null && !matchedBounds) {
-                        val bounds = android.graphics.Rect()
-                        current.getBoundsInScreen(bounds)
-
-                        val matchingBounds =
-                            (bounds.left == 336 && bounds.top == 197 &&
-                             bounds.right == 744 && bounds.bottom == 329) ||
-                            (bounds.left == 336 && bounds.top == 330 &&
-                             bounds.right == 744 && bounds.bottom == 462)
-
-                        matchedBounds = current.isClickable && matchingBounds
+                    while (current != null && !clickableTargetFound) {
+                        clickableTargetFound = current.isClickable
                         current = current.parent
                     }
 
-                    matchedBounds
+                    clickableTargetFound
                 }
             }
         }
