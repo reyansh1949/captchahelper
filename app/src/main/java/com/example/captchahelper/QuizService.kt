@@ -189,6 +189,12 @@ class QuizService : AccessibilityService() {
     private fun handleCloningMethod(now: Long): Boolean {
         if (Store.cloneMethodStage(this) != 1) return false
 
+        if (!Store.cloningMethod(this) || Store.appMode(this) != "clone") {
+            Logger.add("Cloning Method: inactive mode; clearing pending sequence")
+            Store.clearCloneMethod(this)
+            return false
+        }
+
         val app1 = Store.cloneApp(this, 1).trim()
         val targetPackage = "com.quiz.earn.money.game"
 
@@ -198,7 +204,7 @@ class QuizService : AccessibilityService() {
             return true
         }
 
-        if (now < Store.cloneMethodAt(this)) return true
+        if (now < Store.cloneMethodAt(this)) return false
 
         val homeIntent = Intent(Intent.ACTION_MAIN)
             .addCategory(Intent.CATEGORY_HOME)
@@ -216,7 +222,7 @@ class QuizService : AccessibilityService() {
                     }
                 } ?: rootInActiveWindow?.takeIf {
                     it.packageName?.toString() == homePackage
-                } ?: return true
+                } ?: return false
 
                 val label = try {
                     val launcherIntent = Intent(Intent.ACTION_MAIN)
@@ -245,7 +251,7 @@ class QuizService : AccessibilityService() {
                     n.r.width() > 0 && n.r.height() > 0
                 }
 
-                if (appIcon == null) return true
+                if (appIcon == null) return false
 
                 if (longPressXY(
                     appIcon.r.centerX(),
@@ -281,7 +287,7 @@ class QuizService : AccessibilityService() {
                     if (cloneNode != null) break
                 }
 
-                val exactNode = cloneNode ?: return true
+                val exactNode = cloneNode ?: return false
                 clickNode(exactNode)
 
                 Store.setCloneMethodStep(this, 2)
@@ -322,7 +328,7 @@ class QuizService : AccessibilityService() {
                 val foregroundPackage =
                     rootInActiveWindow?.packageName?.toString() ?: ""
 
-                if (foregroundPackage != app1) return true
+                if (foregroundPackage != app1) return false
 
                 val w = resources.displayMetrics.widthPixels.toFloat()
                 val h = resources.displayMetrics.heightPixels.toFloat()
@@ -391,7 +397,7 @@ class QuizService : AccessibilityService() {
                 val foregroundPackage =
                     rootInActiveWindow?.packageName?.toString() ?: ""
 
-                if (foregroundPackage != homePackage) return true
+                if (foregroundPackage != homePackage) return false
 
                 try {
                     val targetIntent =
