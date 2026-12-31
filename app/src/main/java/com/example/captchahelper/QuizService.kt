@@ -196,7 +196,6 @@ class QuizService : AccessibilityService() {
         }
 
         val app1 = Store.cloneApp(this, 1).trim()
-        val targetPackage = "com.quiz.earn.money.game"
 
         if (app1.isEmpty()) {
             Logger.add("Cloning Method: App 1 not selected")
@@ -288,7 +287,7 @@ class QuizService : AccessibilityService() {
                 }
 
                 val exactNode = cloneNode ?: return false
-                clickNode(exactNode)
+                if (!clickNode(exactNode)) return false
 
                 Store.setCloneMethodStep(this, 2)
                 Store.setCloneMethodAt(this, now + 900L)
@@ -297,30 +296,29 @@ class QuizService : AccessibilityService() {
             }
 
             2 -> {
-                try {
-                    val appIntent =
-                        packageManager.getLaunchIntentForPackage(app1)
-
-                    if (appIntent == null) {
-                        Logger.add("Cloning Method: App 1 launch intent not found")
-                        Store.clearCloneMethod(this)
-                        return true
+                val homeRoot = getWindows().firstNotNullOfOrNull { window ->
+                    window.root?.takeIf {
+                        it.packageName?.toString() == homePackage
                     }
+                } ?: rootInActiveWindow?.takeIf {
+                    it.packageName?.toString() == homePackage
+                } ?: return false
 
-                    appIntent.addFlags(
-                        Intent.FLAG_ACTIVITY_NEW_TASK or
-                        Intent.FLAG_ACTIVITY_CLEAR_TOP or
-                        Intent.FLAG_ACTIVITY_SINGLE_TOP
-                    )
+                val nodes = ArrayList<N>()
+                collect(homeRoot, nodes, 0)
 
-                    startActivity(appIntent)
-                    Store.setCloneMethodStep(this, 3)
-                    Store.setCloneMethodAt(this, now + 500L)
-                    Logger.add("Cloning Method: Waiting for App 1 foreground")
-                } catch (e: Exception) {
-                    Logger.add("Cloning Method: App 1 launch error: ${e.message}")
-                    Store.clearCloneMethod(this)
-                }
+                val captchaEarnNode = nodes.firstOrNull { n ->
+                    n.cls == "android.widget.TextView" &&
+                    n.text.trim() == "Ⅱ·Captcha Earn" &&
+                    n.desc.trim() == "Ⅱ·Captcha Earn" &&
+                    n.clickable
+                } ?: return false
+
+                if (!clickNode(captchaEarnNode)) return false
+
+                Store.setCloneMethodStep(this, 3)
+                Store.setCloneMethodAt(this, now + 700L)
+                Logger.add("Cloning Method: Home Captcha Earn TextView clicked")
                 return true
             }
 
@@ -394,34 +392,28 @@ class QuizService : AccessibilityService() {
             }
 
             4 -> {
-                val foregroundPackage =
-                    rootInActiveWindow?.packageName?.toString() ?: ""
-
-                if (foregroundPackage != homePackage) return false
-
-                try {
-                    val targetIntent =
-                        packageManager.getLaunchIntentForPackage(targetPackage)
-
-                    if (targetIntent == null) {
-                        Logger.add("Cloning Method: Target package launch intent not found")
-                        Store.clearCloneMethod(this)
-                        return true
+                val homeRoot = getWindows().firstNotNullOfOrNull { window ->
+                    window.root?.takeIf {
+                        it.packageName?.toString() == homePackage
                     }
+                } ?: rootInActiveWindow?.takeIf {
+                    it.packageName?.toString() == homePackage
+                } ?: return false
 
-                    targetIntent.addFlags(
-                        Intent.FLAG_ACTIVITY_NEW_TASK or
-                        Intent.FLAG_ACTIVITY_CLEAR_TOP or
-                        Intent.FLAG_ACTIVITY_SINGLE_TOP
-                    )
+                val nodes = ArrayList<N>()
+                collect(homeRoot, nodes, 0)
 
-                    startActivity(targetIntent)
-                    Logger.add("Cloning Method: Home detected; target app launched")
-                    Store.clearCloneMethod(this)
-                } catch (e: Exception) {
-                    Logger.add("Cloning Method: Target launch error: ${e.message}")
-                    Store.clearCloneMethod(this)
-                }
+                val quizEarnNode = nodes.firstOrNull { n ->
+                    n.cls == "android.widget.TextView" &&
+                    n.text.trim() == "Ⅱ·Quiz & Earn" &&
+                    n.desc.trim() == "Ⅱ·Quiz & Earn" &&
+                    n.clickable
+                } ?: return false
+
+                if (!clickNode(quizEarnNode)) return false
+
+                Logger.add("Cloning Method: Home Quiz & Earn TextView clicked")
+                Store.clearCloneMethod(this)
                 return true
             }
 
@@ -432,9 +424,9 @@ class QuizService : AccessibilityService() {
         }
     }
 
-    private fun clickNode(n: N) {
-        if (n.clickable && n.node.performAction(AccessibilityNodeInfo.ACTION_CLICK)) return
-        tapXY(n.r.centerX(), n.r.centerY())
+    private fun clickNode(n: N): Boolean {
+        if (n.clickable && n.node.performAction(AccessibilityNodeInfo.ACTION_CLICK)) return true
+        return tapXY(n.r.centerX(), n.r.centerY())
     }
 
     private fun startMyOffersBackSequence() {
