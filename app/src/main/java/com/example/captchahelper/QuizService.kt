@@ -926,21 +926,34 @@ class QuizService : AccessibilityService() {
             collect(popupRoot, popupNodes, 0)
 
             popupNodes.any { n ->
-                if (!n.clickable) return@any false
-
                 val matchingText =
                     n.text.trim().equals("Switch Apps", true) ||
                     n.desc.trim().equals("Switch Apps", true) ||
-                    n.text.trim().equals("Exit apps", true) ||
-                    n.desc.trim().equals("Exit apps", true)
+                    n.text.trim().equals("Exit app", true) ||
+                    n.desc.trim().equals("Exit app", true)
 
-                val matchingBounds =
-                    (n.r.left == 336 && n.r.top == 197 &&
-                     n.r.right == 744 && n.r.bottom == 329) ||
-                    (n.r.left == 336 && n.r.top == 330 &&
-                     n.r.right == 744 && n.r.bottom == 462)
+                if (!matchingText) {
+                    false
+                } else {
+                    var current: AccessibilityNodeInfo? = n.node
+                    var matchedBounds = false
 
-                matchingText && matchingBounds
+                    while (current != null && !matchedBounds) {
+                        val bounds = android.graphics.Rect()
+                        current.getBoundsInScreen(bounds)
+
+                        val matchingBounds =
+                            (bounds.left == 336 && bounds.top == 197 &&
+                             bounds.right == 744 && bounds.bottom == 329) ||
+                            (bounds.left == 336 && bounds.top == 330 &&
+                             bounds.right == 744 && bounds.bottom == 462)
+
+                        matchedBounds = current.isClickable && matchingBounds
+                        current = current.parent
+                    }
+
+                    matchedBounds
+                }
             }
         }
 
