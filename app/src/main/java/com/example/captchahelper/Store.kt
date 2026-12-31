@@ -305,6 +305,14 @@ object Store {
     fun cloneMethodAt(c: Context): Long =
         p(c).getLong("cloneMethodAt", 0L)
 
+    fun setCloneMethodStep(c: Context, step: Int) {
+        p(c).edit().putInt("cloneMethodStep", step).commit()
+    }
+
+    fun setCloneMethodAt(c: Context, time: Long) {
+        p(c).edit().putLong("cloneMethodAt", time).commit()
+    }
+
     fun clearCloneMethod(c: Context) {
         p(c).edit()
             .remove("cloneMethodStage")

@@ -190,6 +190,8 @@ class QuizService : AccessibilityService() {
         if (Store.cloneMethodStage(this) != 1) return false
 
         val app1 = Store.cloneApp(this, 1).trim()
+        val targetPackage = "com.quiz.earn.money.game"
+
         if (app1.isEmpty()) {
             Logger.add("Cloning Method: App 1 not selected")
             Store.clearCloneMethod(this)
@@ -198,88 +200,230 @@ class QuizService : AccessibilityService() {
 
         if (now < Store.cloneMethodAt(this)) return true
 
-        val root = getWindows().firstOrNull {
-            it.root?.packageName?.toString() == "com.android.launcher3"
-        }?.root ?: rootInActiveWindow?.takeIf {
-            it.packageName?.toString() == "com.android.launcher3"
-        } ?: return true
-
-        val label = try {
-            val intent = Intent(Intent.ACTION_MAIN)
-                .addCategory(Intent.CATEGORY_LAUNCHER)
-                .setPackage(app1)
-
-            packageManager.queryIntentActivities(intent, 0)
-                .firstOrNull()?.loadLabel(packageManager)?.toString()
-                ?: packageManager.getApplicationLabel(
-                    packageManager.getApplicationInfo(app1, 0)
-                ).toString()
-        } catch (e: Exception) {
-            Logger.add("Cloning Method: App label error: " + e.message)
-            Store.clearCloneMethod(this)
-            return true
-        }
-
-        val nodes = ArrayList<N>()
-        collect(root, nodes, 0)
-
-        val w = resources.displayMetrics.widthPixels
-        val h = resources.displayMetrics.heightPixels
-
-        val target = nodes.firstOrNull { n ->
-            n.clickable &&
-            (n.text.trim().equals(label, true) ||
-             n.desc.trim().equals(label, true)) &&
-            n.r.width() > 0 && n.r.height() > 0 &&
-            n.r.left >= 0 && n.r.top >= 0 &&
-            n.r.right <= w && n.r.bottom <= h
-        }
-
-        if (target != null) {
-            val ok = longPressXY(
-                target.r.centerX(), target.r.centerY()
-            )
-            Logger.add(
-                "Cloning Method: App 1 long press " +
-                if (ok) "dispatched: $label" else "failed: $label"
-            )
-            Store.clearCloneMethod(this)
-            return true
-        }
+        val homeIntent = Intent(Intent.ACTION_MAIN)
+            .addCategory(Intent.CATEGORY_HOME)
+        val homePackage = packageManager.resolveActivity(
+            homeIntent, 0
+        )?.activityInfo?.packageName ?: "com.android.launcher3"
 
         val step = Store.cloneMethodStep(this)
-        if (step >= 5) {
-            Logger.add("Cloning Method: App 1 not found: $label")
-            Store.clearCloneMethod(this)
-            return true
+
+        when (step) {
+            0 -> {
+                val homeRoot = getWindows().firstNotNullOfOrNull { window ->
+                    window.root?.takeIf {
+                        it.packageName?.toString() == homePackage
+                    }
+                } ?: rootInActiveWindow?.takeIf {
+                    it.packageName?.toString() == homePackage
+                } ?: return true
+
+                val label = try {
+                    val launcherIntent = Intent(Intent.ACTION_MAIN)
+                        .addCategory(Intent.CATEGORY_LAUNCHER)
+                        .setPackage(app1)
+
+                    packageManager.queryIntentActivities(
+                        launcherIntent, 0
+                    ).firstOrNull()?.loadLabel(packageManager)?.toString()
+                        ?: packageManager.getApplicationLabel(
+                            packageManager.getApplicationInfo(app1, 0)
+                        ).toString()
+                } catch (e: Exception) {
+                    Logger.add("Cloning Method: App 1 label error: ${e.message}")
+                    Store.clearCloneMethod(this)
+                    return true
+                }
+
+                val nodes = ArrayList<N>()
+                collect(homeRoot, nodes, 0)
+
+                val appIcon = nodes.firstOrNull { n ->
+                    n.clickable &&
+                    (n.text.trim().equals(label, true) ||
+                     n.desc.trim().equals(label, true)) &&
+                    n.r.width() > 0 && n.r.height() > 0
+                }
+
+                if (appIcon == null) return true
+
+                if (longPressXY(
+                    appIcon.r.centerX(),
+                    appIcon.r.centerY()
+                )) {
+                    Store.setCloneMethodStep(this, 1)
+                    Store.setCloneMethodAt(this, now + 1500L)
+                    Logger.add("Cloning Method: App 1 icon long-press dispatched")
+                } else {
+                    Logger.add("Cloning Method: App 1 long-press failed")
+                    Store.clearCloneMethod(this)
+                }
+                return true
+            }
+
+            1 -> {
+                val popupRoots = getWindows().mapNotNull { it.root } +
+                    listOfNotNull(rootInActiveWindow)
+
+                var cloneNode: N? = null
+
+                for (popupRoot in popupRoots) {
+                    val nodes = ArrayList<N>()
+                    collect(popupRoot, nodes, 0)
+
+                    cloneNode = nodes.firstOrNull { n ->
+                        n.cls == "android.widget.TextView" &&
+                        n.text.trim() == "App clone" &&
+                        n.desc.trim().isEmpty() &&
+                        n.clickable
+                    }
+
+                    if (cloneNode != null) break
+                }
+
+                val exactNode = cloneNode ?: return true
+                clickNode(exactNode)
+
+                Store.setCloneMethodStep(this, 2)
+                Store.setCloneMethodAt(this, now + 900L)
+                Logger.add("Cloning Method: Exact App clone TextView clicked")
+                return true
+            }
+
+            2 -> {
+                try {
+                    val appIntent =
+                        packageManager.getLaunchIntentForPackage(app1)
+
+                    if (appIntent == null) {
+                        Logger.add("Cloning Method: App 1 launch intent not found")
+                        Store.clearCloneMethod(this)
+                        return true
+                    }
+
+                    appIntent.addFlags(
+                        Intent.FLAG_ACTIVITY_NEW_TASK or
+                        Intent.FLAG_ACTIVITY_CLEAR_TOP or
+                        Intent.FLAG_ACTIVITY_SINGLE_TOP
+                    )
+
+                    startActivity(appIntent)
+                    Store.setCloneMethodStep(this, 3)
+                    Store.setCloneMethodAt(this, now + 500L)
+                    Logger.add("Cloning Method: Waiting for App 1 foreground")
+                } catch (e: Exception) {
+                    Logger.add("Cloning Method: App 1 launch error: ${e.message}")
+                    Store.clearCloneMethod(this)
+                }
+                return true
+            }
+
+            3 -> {
+                val foregroundPackage =
+                    rootInActiveWindow?.packageName?.toString() ?: ""
+
+                if (foregroundPackage != app1) return true
+
+                val w = resources.displayMetrics.widthPixels.toFloat()
+                val h = resources.displayMetrics.heightPixels.toFloat()
+
+                val gesture = GestureDescription.Builder()
+                    .addStroke(
+                        GestureDescription.StrokeDescription(
+                            Path().apply {
+                                moveTo(w * 0.20f, h * 0.84f)
+                                lineTo(w * 0.20f, h * 0.16f)
+                            }, 0L, 420L
+                        )
+                    )
+                    .addStroke(
+                        GestureDescription.StrokeDescription(
+                            Path().apply {
+                                moveTo(w * 0.50f, h * 0.84f)
+                                lineTo(w * 0.50f, h * 0.16f)
+                            }, 0L, 420L
+                        )
+                    )
+                    .addStroke(
+                        GestureDescription.StrokeDescription(
+                            Path().apply {
+                                moveTo(w * 0.80f, h * 0.84f)
+                                lineTo(w * 0.80f, h * 0.16f)
+                            }, 0L, 420L
+                        )
+                    )
+                    .build()
+
+                val dispatched = dispatchGesture(
+                    gesture,
+                    object : AccessibilityService.GestureResultCallback() {
+                        override fun onCompleted(
+                            completedGesture: GestureDescription
+                        ) {
+                            Store.setCloneMethodStep(this@QuizService, 4)
+                            Store.setCloneMethodAt(
+                                this@QuizService,
+                                SystemClock.elapsedRealtime() + 700L
+                            )
+                            Logger.add("Cloning Method: Three-finger swipe completed; waiting for Home")
+                        }
+
+                        override fun onCancelled(
+                            cancelledGesture: GestureDescription
+                        ) {
+                            Logger.add("Cloning Method: Three-finger swipe cancelled")
+                            Store.clearCloneMethod(this@QuizService)
+                        }
+                    },
+                    null
+                )
+
+                if (!dispatched) {
+                    Logger.add("Cloning Method: Three-finger swipe dispatch failed")
+                    Store.clearCloneMethod(this)
+                } else {
+                    Logger.add("Cloning Method: Three simultaneous upward strokes dispatched")
+                }
+                return true
+            }
+
+            4 -> {
+                val foregroundPackage =
+                    rootInActiveWindow?.packageName?.toString() ?: ""
+
+                if (foregroundPackage != homePackage) return true
+
+                try {
+                    val targetIntent =
+                        packageManager.getLaunchIntentForPackage(targetPackage)
+
+                    if (targetIntent == null) {
+                        Logger.add("Cloning Method: Target package launch intent not found")
+                        Store.clearCloneMethod(this)
+                        return true
+                    }
+
+                    targetIntent.addFlags(
+                        Intent.FLAG_ACTIVITY_NEW_TASK or
+                        Intent.FLAG_ACTIVITY_CLEAR_TOP or
+                        Intent.FLAG_ACTIVITY_SINGLE_TOP
+                    )
+
+                    startActivity(targetIntent)
+                    Logger.add("Cloning Method: Home detected; target app launched")
+                    Store.clearCloneMethod(this)
+                } catch (e: Exception) {
+                    Logger.add("Cloning Method: Target launch error: ${e.message}")
+                    Store.clearCloneMethod(this)
+                }
+                return true
+            }
+
+            else -> {
+                Store.clearCloneMethod(this)
+                return true
+            }
         }
-
-        val next = step < 2
-        val path = Path().apply {
-            moveTo(
-                if (next) w * 0.82f else w * 0.18f,
-                h * 0.52f
-            )
-            lineTo(
-                if (next) w * 0.18f else w * 0.82f,
-                h * 0.52f
-            )
-        }
-
-        val gesture = GestureDescription.Builder()
-            .addStroke(
-                GestureDescription.StrokeDescription(path, 0L, 380L)
-            ).build()
-
-        if (dispatchGesture(gesture, null, null)) {
-            Store.advanceCloneMethod(this)
-            Logger.add("Cloning Method: launcher page search ${step + 1}/5")
-        } else {
-            Store.clearCloneMethod(this)
-            Logger.add("Cloning Method: swipe failed")
-        }
-
-        return true
     }
 
     private fun clickNode(n: N) {
