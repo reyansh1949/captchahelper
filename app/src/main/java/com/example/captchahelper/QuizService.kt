@@ -928,8 +928,7 @@ class QuizService : AccessibilityService() {
         if (switchExitPopup && earningWindowPresent) {
             if (!switchExitBackHandled) {
                 switchExitBackHandled = true
-                Logger.add("Switch apps + Exit app detected; CaptchaHelper Back kiya")
-                back()
+                Logger.add("Switch apps + Exit app detected; no Back action")
             }
         } else {
             switchExitBackHandled = false
