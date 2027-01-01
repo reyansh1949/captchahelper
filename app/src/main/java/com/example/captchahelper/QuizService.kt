@@ -943,25 +943,26 @@ class QuizService : AccessibilityService() {
         // Never process Telegram or dispatch gestures to its window.
         val accessibleWindows = getWindows()
 
-        // Both exact texts are required; popup bounds are not checked.
-        val switchExitPopup = accessibleWindows.any { window ->
-            if (window.root?.packageName?.toString() != "com.android.systemui") {
-                false
-            } else {
-                val popupNodes = ArrayList<N>()
-                collect(window.root!!, popupNodes, 0)
+        // Both exact texts must exist in the same popup window.
+        // OEM popup package can be SystemUI or a vendor package such as Vivo.
+        // clickable state and popup bounds are irrelevant.
+        val popupRoots = accessibleWindows.mapNotNull { it.root } +
+            listOfNotNull(rootInActiveWindow)
 
-                val hasSwitchApps = popupNodes.any {
-                    it.text.trim().equals("Switch apps", ignoreCase = true) ||
-                    it.desc.trim().equals("Switch apps", ignoreCase = true)
-                }
-                val hasExitApp = popupNodes.any {
-                    it.text.trim().equals("Exit app", ignoreCase = true) ||
-                    it.desc.trim().equals("Exit app", ignoreCase = true)
-                }
+        val switchExitPopup = popupRoots.any { popupRoot ->
+            val popupNodes = ArrayList<N>()
+            collect(popupRoot, popupNodes, 0)
 
-                hasSwitchApps && hasExitApp
+            val hasSwitchApps = popupNodes.any {
+                it.text.trim().equals("Switch apps", ignoreCase = true) ||
+                it.desc.trim().equals("Switch apps", ignoreCase = true)
             }
+            val hasExitApp = popupNodes.any {
+                it.text.trim().equals("Exit app", ignoreCase = true) ||
+                it.desc.trim().equals("Exit app", ignoreCase = true)
+            }
+
+            hasSwitchApps && hasExitApp
         }
 
         val earningWindowPresent = accessibleWindows.any {
