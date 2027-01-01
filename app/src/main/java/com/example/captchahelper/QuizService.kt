@@ -305,16 +305,11 @@ class QuizService : AccessibilityService() {
                     it.packageName?.toString() == homePackage
                 } ?: return false
 
-                val captchaEarnNode = findHomeLauncherNode(
-                    homeRoot, PKG, "Ⅱ·Captcha Earn"
-                ) ?: return false
-
-                logLauncherHierarchy(captchaEarnNode, "CAPTCHA_ICON")
-                if (!clickNode(captchaEarnNode)) return false
+                if (!tapXY(143, 292)) return false
 
                 Store.setCloneMethodStep(this, 3)
                 Store.setCloneMethodAt(this, now + 700L)
-                Logger.add("Cloning Method: Home Captcha Earn TextView clicked")
+                Logger.add("Cloning Method: Home par fixed coordinate (143,292) tap dispatched for Captcha Earn")
                 return true
             }
 
@@ -396,14 +391,24 @@ class QuizService : AccessibilityService() {
                     it.packageName?.toString() == homePackage
                 } ?: return false
 
-                val quizEarnNode = findHomeLauncherNode(
-                    homeRoot, CLONE_QUIZ_PKG, "Ⅱ·Quiz & Earn"
-                ) ?: return false
+                if (!tapXY(341, 292)) return false
 
-                logLauncherHierarchy(quizEarnNode, "QUIZ_ICON")
-                if (!clickNode(quizEarnNode)) return false
+                Store.setCloneMethodStep(this, 5)
+                Store.setCloneMethodAt(this, now + 2000L)
+                Logger.add("Cloning Method: Home par fixed coordinate (341,292) tap dispatched for Quiz & Earn")
+                return true
+            }
 
-                Logger.add("Cloning Method: Home Quiz & Earn TextView clicked")
+            5 -> {
+                val foregroundPackage =
+                    rootInActiveWindow?.packageName?.toString() ?: ""
+
+                if (foregroundPackage == CLONE_QUIZ_PKG) {
+                    Logger.add("Cloning Method: Quiz & Earn package verified in foreground")
+                } else {
+                    Logger.add("Cloning Method: Quiz & Earn foreground verification failed; found=$foregroundPackage")
+                }
+
                 Store.clearCloneMethod(this)
                 return true
             }
@@ -412,66 +417,6 @@ class QuizService : AccessibilityService() {
                 Store.clearCloneMethod(this)
                 return true
             }
-        }
-    }
-
-    private fun findHomeLauncherNode(
-        homeRoot: AccessibilityNodeInfo,
-        packageId: String,
-        expectedLabel: String
-    ): N? {
-        val launcherIntent = Intent(Intent.ACTION_MAIN)
-            .addCategory(Intent.CATEGORY_LAUNCHER)
-            .setPackage(packageId)
-
-        val packageHasExpectedLabel = try {
-            packageManager.queryIntentActivities(
-                launcherIntent, 0
-            ).any { info ->
-                info.activityInfo.packageName == packageId &&
-                info.loadLabel(packageManager).toString().trim() == expectedLabel
-            }
-        } catch (e: Exception) {
-            Logger.add("Cloning Method: Launcher verification error for $packageId: ${e.message}")
-            false
-        }
-
-        if (!packageHasExpectedLabel) {
-            Logger.add("Cloning Method: Expected launcher label not verified: $packageId / $expectedLabel")
-            return null
-        }
-
-        val nodes = ArrayList<N>()
-        collect(homeRoot, nodes, 0)
-
-        return nodes.firstOrNull { n ->
-            n.cls == "android.widget.TextView" &&
-            n.text.trim() == expectedLabel &&
-            n.desc.trim() == expectedLabel &&
-            n.clickable &&
-            n.r.width() > 0 && n.r.height() > 0
-        }
-    }
-
-    private fun logLauncherHierarchy(n: N, tag: String) {
-        var current: AccessibilityNodeInfo? = n.node
-        var level = 0
-
-        while (current != null && level < 6) {
-            val r = Rect()
-            current.getBoundsInScreen(r)
-
-            Logger.add(
-                "$tag level=$level " +
-                "class=${current.className} " +
-                "text=${current.text} " +
-                "desc=${current.contentDescription} " +
-                "clickable=${current.isClickable} " +
-                "bounds=$r"
-            )
-
-            current = current.parent
-            level++
         }
     }
 
