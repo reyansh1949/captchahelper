@@ -60,6 +60,8 @@ class QuizService : AccessibilityService() {
     private var lastNumberTap = 0L
     private var lastTap = 0L
     private var lastCollect = 0L
+    private var collectNoAdAt = 0L
+    private var collectNoAdAdSeen = false
     private var lastMegaOfferTap = 0L
     private var megaOfferMissingLogged = false
     private var lastMegaClaimTap = 0L
@@ -1084,6 +1086,24 @@ class QuizService : AccessibilityService() {
         // Separate post-card-swipe flow; does not enter Clone Method.
         if (handleAppCardAfterSwipe()) return
 
+        // No-ad fallback: 10 seconds after the latest accepted Collect tap.
+        // The existing exact Switch apps + Exit app detection below is unchanged.
+        if (collectNoAdAt > 0L && !collectNoAdAdSeen &&
+            now - collectNoAdAt >= 10000L &&
+            switchExitRecentStage == 0 && appCardAfterSwipeStage == 0
+        ) {
+            if (performGlobalAction(GLOBAL_ACTION_RECENTS)) {
+                switchExitRecentStage = 1
+                switchExitSwipeRetryCount = 0
+                switchExitSwipeCompletedAt = 0L
+                switchExitCardMissingCount = 0
+                Logger.add("Collect Gem: 10 seconds tak ad nahi mila; Recent Apps opened")
+            } else {
+                Logger.add("Collect Gem no-ad fallback: Recent Apps action failed")
+            }
+            collectNoAdAt = 0L
+        }
+
         // Both exact texts must exist in the same popup window.
         // OEM popup package can be SystemUI or a vendor package such as Vivo.
         // clickable state and popup bounds are irrelevant.
@@ -1629,8 +1649,10 @@ class QuizService : AccessibilityService() {
                 stopAdBackSequence()
                 if (now - lastCollect >= CGUARD_MS) {
                     lastCollect = now
+                    collectNoAdAt = now
+                    collectNoAdAdSeen = false
                     tapXY(n.r.centerX(), n.r.centerY())
-                    Logger.add("Collect Gem & Continue dabaya")
+                    Logger.add("Collect Gem & Continue dabaya; 10-second no-ad timer started")
                 }
                 return
             }
@@ -1803,6 +1825,10 @@ class QuizService : AccessibilityService() {
         val sc = Math.min(w, h) / 1080f
         if (!wasAd) {
             wasAd = true
+            if (collectNoAdAt > 0L) {
+                collectNoAdAdSeen = true
+                collectNoAdAt = 0L
+            }
             adSeen = now
             adTries = 0
             lastAdTry = 0L
