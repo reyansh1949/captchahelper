@@ -30,6 +30,7 @@ class QuizService : AccessibilityService() {
 
     companion object {
         const val PKG = "com.earn.money.online.cash.earning"
+        const val CLONE_QUIZ_PKG = "com.quiz.earn.money.game"
         const val GUARD_MS = 5000L      // same sawal par dobara tap se pehle
         const val CGUARD_MS = 2000L     // Collect button dobara dabane se pehle
         const val AD_WAIT_MS = 0L    // ad dikhne ke kitni der baad Close try kare
@@ -304,15 +305,9 @@ class QuizService : AccessibilityService() {
                     it.packageName?.toString() == homePackage
                 } ?: return false
 
-                val nodes = ArrayList<N>()
-                collect(homeRoot, nodes, 0)
-
-                val captchaEarnNode = nodes.firstOrNull { n ->
-                    n.cls == "android.widget.TextView" &&
-                    n.text.trim() == "Ⅱ·Captcha Earn" &&
-                    n.desc.trim() == "Ⅱ·Captcha Earn" &&
-                    n.clickable
-                } ?: return false
+                val captchaEarnNode = findHomeLauncherNode(
+                    homeRoot, PKG, "Ⅱ·Captcha Earn"
+                ) ?: return false
 
                 logLauncherHierarchy(captchaEarnNode, "CAPTCHA_ICON")
                 if (!clickNode(captchaEarnNode)) return false
@@ -327,7 +322,7 @@ class QuizService : AccessibilityService() {
                 val foregroundPackage =
                     rootInActiveWindow?.packageName?.toString() ?: ""
 
-                if (foregroundPackage != app1) return false
+                if (foregroundPackage != PKG) return false
 
                 val w = resources.displayMetrics.widthPixels.toFloat()
                 val h = resources.displayMetrics.heightPixels.toFloat()
@@ -368,9 +363,9 @@ class QuizService : AccessibilityService() {
                             Store.setCloneMethodStep(this@QuizService, 4)
                             Store.setCloneMethodAt(
                                 this@QuizService,
-                                SystemClock.elapsedRealtime() + 700L
+                                SystemClock.elapsedRealtime() + 2000L
                             )
-                            Logger.add("Cloning Method: Three-finger swipe completed; waiting for Home")
+                            Logger.add("Cloning Method: Three-finger swipe completed; waiting 2 seconds before Home detection")
                         }
 
                         override fun onCancelled(
@@ -401,15 +396,9 @@ class QuizService : AccessibilityService() {
                     it.packageName?.toString() == homePackage
                 } ?: return false
 
-                val nodes = ArrayList<N>()
-                collect(homeRoot, nodes, 0)
-
-                val quizEarnNode = nodes.firstOrNull { n ->
-                    n.cls == "android.widget.TextView" &&
-                    n.text.trim() == "Ⅱ·Quiz & Earn" &&
-                    n.desc.trim() == "Ⅱ·Quiz & Earn" &&
-                    n.clickable
-                } ?: return false
+                val quizEarnNode = findHomeLauncherNode(
+                    homeRoot, CLONE_QUIZ_PKG, "Ⅱ·Quiz & Earn"
+                ) ?: return false
 
                 logLauncherHierarchy(quizEarnNode, "QUIZ_ICON")
                 if (!clickNode(quizEarnNode)) return false
@@ -423,6 +412,44 @@ class QuizService : AccessibilityService() {
                 Store.clearCloneMethod(this)
                 return true
             }
+        }
+    }
+
+    private fun findHomeLauncherNode(
+        homeRoot: AccessibilityNodeInfo,
+        packageId: String,
+        expectedLabel: String
+    ): N? {
+        val launcherIntent = Intent(Intent.ACTION_MAIN)
+            .addCategory(Intent.CATEGORY_LAUNCHER)
+            .setPackage(packageId)
+
+        val packageHasExpectedLabel = try {
+            packageManager.queryIntentActivities(
+                launcherIntent, 0
+            ).any { info ->
+                info.activityInfo.packageName == packageId &&
+                info.loadLabel(packageManager).toString().trim() == expectedLabel
+            }
+        } catch (e: Exception) {
+            Logger.add("Cloning Method: Launcher verification error for $packageId: ${e.message}")
+            false
+        }
+
+        if (!packageHasExpectedLabel) {
+            Logger.add("Cloning Method: Expected launcher label not verified: $packageId / $expectedLabel")
+            return null
+        }
+
+        val nodes = ArrayList<N>()
+        collect(homeRoot, nodes, 0)
+
+        return nodes.firstOrNull { n ->
+            n.cls == "android.widget.TextView" &&
+            n.text.trim() == expectedLabel &&
+            n.desc.trim() == expectedLabel &&
+            n.clickable &&
+            n.r.width() > 0 && n.r.height() > 0
         }
     }
 
