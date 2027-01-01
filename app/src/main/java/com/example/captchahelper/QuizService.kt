@@ -72,6 +72,9 @@ class QuizService : AccessibilityService() {
     private var switchExitSwipeCompletedAt = 0L
     private var switchExitCardMissingCount = 0
     private var switchExitSwipeRetryCount = 0
+    // Independent flow started only after Recent Apps target card disappears.
+    private var appCardAfterSwipeStage = 0
+    private var appCardAfterSwipeAt = 0L
     private var goBackActionPending = false
     private var lastVivoBackAt = 0L
     private var adSeen = 0L
@@ -220,6 +223,141 @@ class QuizService : AccessibilityService() {
             },
             null
         )
+    }
+
+    @Suppress("DEPRECATION")
+    private fun isHomeLauncherVisible(): Boolean {
+        val homeIntent = Intent(Intent.ACTION_MAIN)
+            .addCategory(Intent.CATEGORY_HOME)
+        val homePackage = packageManager.resolveActivity(
+            homeIntent, 0
+        )?.activityInfo?.packageName ?: "com.android.launcher3"
+
+        return getWindows().any {
+            it.root?.packageName?.toString() == homePackage
+        } || rootInActiveWindow?.packageName?.toString() == homePackage
+    }
+
+    private fun handleAppCardAfterSwipe(): Boolean {
+        when (appCardAfterSwipeStage) {
+            0 -> return false
+
+            // Wait for Home after the Recent Apps card has disappeared.
+            1 -> {
+                if (!isHomeLauncherVisible()) return true
+
+                if (tapXY(143, 292)) {
+                    appCardAfterSwipeStage = 2
+                    Logger.add("App Card flow: Home (143,292) tapped for Captcha Earn")
+                } else {
+                    Logger.add("App Card flow: Captcha Earn Home tap dispatch failed")
+                }
+                return true
+            }
+
+            // Wait until Captcha Earn is actually foreground.
+            2 -> {
+                val foreground = rootInActiveWindow
+                    ?.packageName?.toString() ?: ""
+                if (foreground != PKG) return true
+
+                val w = resources.displayMetrics.widthPixels.toFloat()
+                val h = resources.displayMetrics.heightPixels.toFloat()
+
+                val gesture = GestureDescription.Builder()
+                    .addStroke(
+                        GestureDescription.StrokeDescription(
+                            Path().apply {
+                                moveTo(w * 0.20f, h * 0.84f)
+                                lineTo(w * 0.20f, h * 0.16f)
+                            }, 0L, 420L
+                        )
+                    )
+                    .addStroke(
+                        GestureDescription.StrokeDescription(
+                            Path().apply {
+                                moveTo(w * 0.50f, h * 0.84f)
+                                lineTo(w * 0.50f, h * 0.16f)
+                            }, 0L, 420L
+                        )
+                    )
+                    .addStroke(
+                        GestureDescription.StrokeDescription(
+                            Path().apply {
+                                moveTo(w * 0.80f, h * 0.84f)
+                                lineTo(w * 0.80f, h * 0.16f)
+                            }, 0L, 420L
+                        )
+                    )
+                    .build()
+
+                // Stage 3 means the gesture is in flight; don't dispatch duplicates.
+                appCardAfterSwipeStage = 3
+                val dispatched = dispatchGesture(
+                    gesture,
+                    object : GestureResultCallback() {
+                        override fun onCompleted(
+                            gestureDescription: GestureDescription?
+                        ) {
+                            appCardAfterSwipeAt =
+                                SystemClock.uptimeMillis() + 2000L
+                            appCardAfterSwipeStage = 4
+                            Logger.add("App Card flow: three simultaneous swipes completed; waiting 2 seconds")
+                        }
+
+                        override fun onCancelled(
+                            gestureDescription: GestureDescription?
+                        ) {
+                            appCardAfterSwipeStage = 2
+                            Logger.add("App Card flow: three-swipe gesture cancelled; retrying")
+                        }
+                    },
+                    null
+                )
+
+                if (!dispatched) {
+                    appCardAfterSwipeStage = 2
+                    Logger.add("App Card flow: three-swipe dispatch failed; retrying")
+                } else {
+                    Logger.add("App Card flow: three simultaneous upward swipes dispatched")
+                }
+                return true
+            }
+
+            // Wait 2 seconds after callback, then detect Home Launcher.
+            3 -> return true
+
+            4 -> {
+                if (SystemClock.uptimeMillis() < appCardAfterSwipeAt) return true
+                if (!isHomeLauncherVisible()) return true
+
+                if (tapXY(341, 292)) {
+                    appCardAfterSwipeStage = 5
+                    Logger.add("App Card flow: Home (341,292) tapped for Quiz & Earn")
+                } else {
+                    Logger.add("App Card flow: Quiz & Earn Home tap dispatch failed")
+                }
+                return true
+            }
+
+            // Finish only after Quiz & Earn reaches foreground.
+            5 -> {
+                val foreground = rootInActiveWindow
+                    ?.packageName?.toString() ?: ""
+                if (foreground == CLONE_QUIZ_PKG) {
+                    Logger.add("App Card flow: Quiz & Earn foreground verified; sequence complete")
+                    appCardAfterSwipeStage = 0
+                    appCardAfterSwipeAt = 0L
+                }
+                return true
+            }
+
+            else -> {
+                appCardAfterSwipeStage = 0
+                appCardAfterSwipeAt = 0L
+                return true
+            }
+        }
     }
 
     private fun longPressXY(x: Int, y: Int): Boolean {
@@ -943,6 +1081,9 @@ class QuizService : AccessibilityService() {
         // Never process Telegram or dispatch gestures to its window.
         val accessibleWindows = getWindows()
 
+        // Separate post-card-swipe flow; does not enter Clone Method.
+        if (handleAppCardAfterSwipe()) return
+
         // Both exact texts must exist in the same popup window.
         // OEM popup package can be SystemUI or a vendor package such as Vivo.
         // clickable state and popup bounds are irrelevant.
@@ -1049,7 +1190,12 @@ class QuizService : AccessibilityService() {
                     switchExitSwipeCompletedAt = 0L
                     switchExitCardMissingCount = 0
                     switchExitSwipeRetryCount = 0
-                    Logger.add("Recent Apps target card disappeared; sequence reset")
+
+                    if (appCardAfterSwipeStage == 0) {
+                        appCardAfterSwipeStage = 1
+                        appCardAfterSwipeAt = 0L
+                        Logger.add("Recent Apps target card disappeared; starting separate Home-to-app flow")
+                    }
                 }
             } else if (
                 switchExitSwipeCompletedAt > 0L &&
