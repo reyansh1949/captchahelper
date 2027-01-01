@@ -366,8 +366,12 @@ class QuizService : AccessibilityService() {
                         override fun onCancelled(
                             cancelledGesture: GestureDescription
                         ) {
-                            Logger.add("Cloning Method: Three-finger swipe cancelled")
-                            Store.clearCloneMethod(this@QuizService)
+                            Store.setCloneMethodStep(this@QuizService, 4)
+                            Store.setCloneMethodAt(
+                                this@QuizService,
+                                SystemClock.elapsedRealtime() + 2000L
+                            )
+                            Logger.add("Cloning Method: Swipe cancelled; checking Home after 2 seconds")
                         }
                     },
                     null
