@@ -66,7 +66,12 @@ class QuizService : AccessibilityService() {
     private var lastStartOfferTap = 0L
     private var lastGoBackLaunch = 0L
     private var splitGoBackHandled = false
-    private var switchExitBackHandled = false
+    private var switchExitRecentStage = 0
+    private var lastSwitchExitRecentsAttemptAt = 0L
+    private var lastSwitchExitSwipeAttemptAt = 0L
+    private var switchExitSwipeCompletedAt = 0L
+    private var switchExitCardMissingCount = 0
+    private var switchExitSwipeRetryCount = 0
     private var goBackActionPending = false
     private var lastVivoBackAt = 0L
     private var adSeen = 0L
@@ -173,6 +178,48 @@ class QuizService : AccessibilityService() {
             .addStroke(GestureDescription.StrokeDescription(p, 0L, 50L))
             .build()
         return dispatchGesture(g, null, null)
+    }
+
+    private fun swipeRecentAppCard(card: Rect): Boolean {
+        val left = card.left.coerceAtLeast(0)
+        val right = card.right.coerceAtMost(resources.displayMetrics.widthPixels)
+        val top = card.top.coerceAtLeast(0)
+        val bottom = card.bottom.coerceAtMost(resources.displayMetrics.heightPixels)
+
+        if (right - left < 300 || bottom - top < 700) return false
+
+        val x = (left + right) / 2f
+        val startY = (bottom - 140).coerceAtLeast(top + 500).toFloat()
+        val endY = (top + 250).coerceAtMost(bottom - 500).toFloat()
+        if (startY <= endY) return false
+
+        val path = Path().apply {
+            moveTo(x, startY)
+            lineTo(x, endY)
+        }
+
+        val gesture = GestureDescription.Builder()
+            .addStroke(GestureDescription.StrokeDescription(path, 0L, 450L))
+            .build()
+
+        return dispatchGesture(
+            gesture,
+            object : GestureResultCallback() {
+                override fun onCompleted(gestureDescription: GestureDescription?) {
+                    switchExitSwipeCompletedAt = SystemClock.uptimeMillis()
+                    switchExitCardMissingCount = 0
+                    switchExitRecentStage = 2
+                    Logger.add("Recent Apps: target app card swipe completed")
+                }
+
+                override fun onCancelled(gestureDescription: GestureDescription?) {
+                    switchExitSwipeCompletedAt = 0L
+                    switchExitRecentStage = 1
+                    Logger.add("Recent Apps: app card swipe cancelled; waiting for retry")
+                }
+            },
+            null
+        )
     }
 
     private fun longPressXY(x: Int, y: Int): Boolean {
@@ -896,8 +943,7 @@ class QuizService : AccessibilityService() {
         // Never process Telegram or dispatch gestures to its window.
         val accessibleWindows = getWindows()
 
-        // Vivo Switch apps / Exit app popup detection.
-        // Back only when both clickable rows and target app window exist.
+        // Both exact texts are required; popup bounds are not checked.
         val switchExitPopup = accessibleWindows.any { window ->
             if (window.root?.packageName?.toString() != "com.android.systemui") {
                 false
@@ -905,19 +951,16 @@ class QuizService : AccessibilityService() {
                 val popupNodes = ArrayList<N>()
                 collect(window.root!!, popupNodes, 0)
 
-                val switchApps = popupNodes.any {
-                    it.clickable &&
-                    it.r.left == 336 && it.r.top == 197 &&
-                    it.r.right == 744 && it.r.bottom == 329
+                val hasSwitchApps = popupNodes.any {
+                    it.text.trim().equals("Switch apps", ignoreCase = true) ||
+                    it.desc.trim().equals("Switch apps", ignoreCase = true)
+                }
+                val hasExitApp = popupNodes.any {
+                    it.text.trim().equals("Exit app", ignoreCase = true) ||
+                    it.desc.trim().equals("Exit app", ignoreCase = true)
                 }
 
-                val exitApp = popupNodes.any {
-                    it.clickable &&
-                    it.r.left == 336 && it.r.top == 330 &&
-                    it.r.right == 744 && it.r.bottom == 462
-                }
-
-                switchApps && exitApp
+                hasSwitchApps && hasExitApp
             }
         }
 
@@ -925,13 +968,111 @@ class QuizService : AccessibilityService() {
             it.root?.packageName?.toString() == PKG
         }
 
-        if (switchExitPopup && earningWindowPresent) {
-            if (!switchExitBackHandled) {
-                switchExitBackHandled = true
-                Logger.add("Switch apps + Exit app detected; no Back action")
+        if (switchExitRecentStage == 0 && switchExitPopup && earningWindowPresent &&
+            now - lastSwitchExitRecentsAttemptAt >= 1200L
+        ) {
+            lastSwitchExitRecentsAttemptAt = now
+            if (performGlobalAction(GLOBAL_ACTION_RECENTS)) {
+                switchExitRecentStage = 1
+                switchExitSwipeRetryCount = 0
+                switchExitSwipeCompletedAt = 0L
+                switchExitCardMissingCount = 0
+                Logger.add("Both exact popup texts detected; Recent Apps opened")
+            } else {
+                Logger.add("Recent Apps action failed")
             }
-        } else {
-            switchExitBackHandled = false
+            return
+        }
+
+        val recentAppCardTitle = "Ⅱ·Captcha Earn/Ⅱ·Quiz & Earn"
+        var matchingRecentCard: Rect? = null
+
+        for (window in accessibleWindows) {
+            val root = window.root ?: continue
+            val nodes = ArrayList<N>()
+            collect(root, nodes, 0)
+
+            val titleNode = nodes.firstOrNull {
+                it.cls.endsWith("TextView") &&
+                it.text.trim() == recentAppCardTitle
+            } ?: continue
+
+            var ancestor = titleNode.node.parent
+            while (ancestor != null) {
+                val bounds = Rect()
+                ancestor.getBoundsInScreen(bounds)
+
+                if (ancestor.className?.toString()?.endsWith("FrameLayout") == true &&
+                    bounds.width() >= 500 && bounds.height() >= 1000
+                ) {
+                    matchingRecentCard = bounds
+                    break
+                }
+                ancestor = ancestor.parent
+            }
+
+            if (matchingRecentCard != null) break
+        }
+
+        if (switchExitRecentStage == 1) {
+            val card = matchingRecentCard
+            val nowUptime = SystemClock.uptimeMillis()
+
+            if (card != null &&
+                nowUptime - lastSwitchExitSwipeAttemptAt >= 1000L
+            ) {
+                lastSwitchExitSwipeAttemptAt = nowUptime
+
+                if (swipeRecentAppCard(card)) {
+                    switchExitRecentStage = 2
+                    Logger.add("Exact Recent Apps card found; upward swipe dispatched")
+                } else {
+                    Logger.add("Matching card found; swipe dispatch failed")
+                }
+            }
+            return
+        }
+
+        if (switchExitRecentStage == 2) {
+            val nowUptime = SystemClock.uptimeMillis()
+            val swipeAge = nowUptime - switchExitSwipeCompletedAt
+
+            if (switchExitSwipeCompletedAt > 0L &&
+                matchingRecentCard == null &&
+                swipeAge >= 700L
+            ) {
+                switchExitCardMissingCount++
+
+                if (switchExitCardMissingCount >= 2) {
+                    switchExitRecentStage = 0
+                    switchExitSwipeCompletedAt = 0L
+                    switchExitCardMissingCount = 0
+                    switchExitSwipeRetryCount = 0
+                    Logger.add("Recent Apps target card disappeared; sequence reset")
+                }
+            } else if (
+                switchExitSwipeCompletedAt > 0L &&
+                matchingRecentCard != null &&
+                swipeAge >= 1800L
+            ) {
+                switchExitCardMissingCount = 0
+
+                if (switchExitSwipeRetryCount < 2) {
+                    switchExitSwipeRetryCount++
+                    switchExitRecentStage = 1
+                    switchExitSwipeCompletedAt = 0L
+                    Logger.add("Recent Apps card still present; retrying swipe " +
+                        switchExitSwipeRetryCount + "/2")
+                } else {
+                    switchExitRecentStage = 0
+                    switchExitSwipeCompletedAt = 0L
+                    switchExitSwipeRetryCount = 0
+                    Logger.add("Recent Apps card remained after retries; sequence stopped")
+                }
+            } else {
+                switchExitCardMissingCount = 0
+            }
+            return
         }
 
         // Split Screen: alag-alag app windows mein Go Back detect karo.
